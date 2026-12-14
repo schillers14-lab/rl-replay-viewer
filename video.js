@@ -29,7 +29,7 @@ const Video = (() => {
       return (chunk, meta) => {
         const data = new Uint8Array(chunk.byteLength); chunk.copyTo(data);
         const d = meta?.decoderConfig?.description;
-        if (d && !t.config) t.config = ArrayBuffer.isView(d)
+        if (t === video && d && !t.config) t.config = ArrayBuffer.isView(d)
           ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength).slice() : new Uint8Array(d.slice(0));
         // Some native AAC encoders report their priming delay as a
         // negative initial timestamp. Keep that data for decoder preroll.
@@ -72,9 +72,10 @@ const Video = (() => {
       function soundEntry() {
         const header = [...zero(6), ...u16(1), ...zero(8), ...u16(2), ...u16(16), ...zero(4), ...u32(mode.rate * 65536)];
         if (pcm) return box('sowt', header);
-        // AAC-LC, 48 kHz stereo. Some encoders omit the AudioSpecificConfig.
+        // Our fixed AAC-LC encoder uses 48 kHz stereo. Write the two-byte AudioSpecificConfig
+        // directly. Some encoders return a whole ES descriptor, which cannot be nested in tag 5.
         const desc = (tag, payload) => [tag, payload.length, ...payload];
-        const config = desc(5, audio.config || [0x11, 0x90]);
+        const config = desc(5, [0x11, 0x90]);
         const dec = desc(4, [0x40, 0x15, ...zero(3), ...u32(AAC.bitrate), ...u32(AAC.bitrate), ...config]);
         return box('mp4a', header, full('esds', desc(3, [...u16(2), 0, ...dec, ...desc(6, [2])])));
       }

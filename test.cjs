@@ -75,3 +75,19 @@ assert.equal(page.recPlan().audio, false);
 controls.recAudio.checked = true;
 controls.recAudioRow.hidden = true;
 assert.equal(page.recPlan().audio, false);
+
+// A mobile encoder can supply an entire ES_Descriptor instead of raw AAC config.
+const movie = vm.runInNewContext(read('video.js').replace('return { make, plan };','return movie;')+'\nVideo', {Blob});
+const descriptor = Buffer.from('038080802200000004808080144014001800000000000000000005808080021190068080800102','hex');
+async function checkAudio(description) {
+  const mux = movie({width:1280,height:720,fps:120,frames:1},{audio:'aac',rate:48000});
+  const chunk = {type:'key',timestamp:0,byteLength:1,copyTo:dst=>dst.fill(1)};
+  mux.video(chunk,{decoderConfig:{description:new Uint8Array([1,2])}});
+  mux.audio(chunk,{decoderConfig:{description}});
+  const bytes=Buffer.from(await mux.finish().blob.arrayBuffer());
+  const esds=bytes.indexOf('esds');
+  assert.ok(esds>0);
+  assert.equal(bytes.subarray(esds+28,esds+32).toString('hex'),'05021190');
+}
+Promise.all([descriptor, new Uint8Array([0x11,0x90]), undefined].map(checkAudio))
+  .catch(e=>{console.error(e);process.exitCode=1;});
