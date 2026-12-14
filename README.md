@@ -1,6 +1,6 @@
 # RL replay viewer
 
-A standalone browser viewer for car soccer training simulations. Play from any car, follow the ball, switch to a stadium camera, scrub through goals or export a clip. Team nameplates carry a boost ring and overlap in camera depth order. WebGL 2 powers the 3D view. Classic uses a 2D canvas. The included audio is synthesized locally.
+A standalone browser viewer for car soccer training simulations. Play from any car, follow the ball, switch to a stadium camera, scrub through goals or export a clip. Team nameplates carry a boost ring and overlap in camera depth order. WebGL 2 powers the 3D view. Classic uses a 2D canvas. Playback and video export use the bundled sound bank. Serve `sounds.bin` alongside `index.html` as `application/octet-stream`. If the bank cannot be loaded or decoded, the viewer synthesizes fallback sounds.
 
 ## Quick start
 
@@ -9,7 +9,7 @@ From the repository root, run `python -m http.server 8080 --bind 127.0.0.1` and 
 ## Dashboard integration guide for Claude
 
 1. Inspect the dashboard's static assets directory, authentication and existing replay format. Keep the training loop unchanged. If the dashboard has a different schema, add an adapter that produces the JSON below. This viewer cannot parse native Rocket League `.replay` files.
-2. Copy `index.html`, `arena3d.js`, `sound.js`, `video.js` and `sample.json` together to a static subdirectory such as `public/replay-viewer/`. Keep the filenames and serve the JS files as JavaScript. The exporter loads video.js on demand.
+2. Copy `index.html`, `arena3d.js`, `sound.js`, `sounds.bin`, `video.js` and `sample.json` together to a static subdirectory such as `public/replay-viewer/`. Keep the filenames and serve the JS files as JavaScript. The exporter loads video.js on demand.
 3. Start with this embed. The iframe isolates the viewer's full-screen CSS and camera controls from the dashboard.
 
 ```html

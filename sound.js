@@ -106,8 +106,39 @@ const Sound = (() => {
   }
 
   // pack_sounds.py writes a newline-terminated cue sheet followed by one MP3.
-  // Generate original mono cues locally for both playback and export.
+  // Decode once on demand. Only the individual mono buffers survive this call.
+  async function loadBank(decoder) {
+    const reply = await fetch('./sounds.bin');
+    if (!reply.ok) throw Error('Sound download failed');
+    const raw = await reply.arrayBuffer(), end = new Uint8Array(raw).indexOf(10);
+    if (end < 0 || end > 4096) throw Error('Invalid sound bank');
+    const sheet = JSON.parse(new TextDecoder().decode(new Uint8Array(raw, 0, end)));
+    const b = await decoder.decodeAudioData(raw.slice(end + 1)), x = b.getChannelData(0), ms = b.sampleRate / 1000;
+    // The pilot tick at 40 ms accounts for codecs that leave encoder padding.
+    let peak = 0;
+    for (let i = 1; i < ms * 140; i++) if (Math.abs(x[i]) > Math.abs(x[peak])) peak = i;
+    const offset = peak - Math.round(ms * 40), result = {};
+    for (const [key, [start, len]] of Object.entries(sheet)) {
+      const overlap = key.startsWith('loop:') ? Math.round(60 * ms) : 0;
+      const i = Math.round(start * ms) + offset, n = Math.round(len * ms) - overlap;
+      if (i < 0 || i + n + overlap > x.length) throw Error('Incomplete sound bank');
+      const clip = decoder.createBuffer(1, n, b.sampleRate), out = clip.getChannelData(0);
+      out.set(x.subarray(i, i + n));
+      // Equal-power crossfade across the loop boundary, after decompression.
+      for (let j = 0; j < overlap; j++) {
+        const a = j * Math.PI / (2 * overlap);
+        out[j] = out[j] * Math.sin(a) + x[i + n + j] * Math.cos(a);
+      }
+      result[key] = clip;
+    }
+    bank = result;
+  }
   async function load(decoder) {
+    try {
+      return await loadBank(decoder);
+    } catch (error) {
+      console.warn('Using synthesized replay audio', error);
+    }
     const rate = decoder.sampleRate, result = {};
     let seed = 71;
     for (const key of Object.keys(MIX)) {
