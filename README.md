@@ -28,7 +28,7 @@ function showReplay(matchId) {
 }
 ```
 
-5. Verify the sample first, then a dashboard match. Check team colors, clock, goal markers, switching cars, boost amounts, seeking across a kickoff, and a short video export. Use localhost or HTTPS for browser encoding support. Available video codecs vary by device. If audio is blocked, tap the speaker or Play. Keep the dashboard's recording files outside this repository.
+5. Verify the sample first, then a dashboard match. Check team colors, clock, goal markers, switching cars, boost amounts, seeking across a kickoff, and a short video export. Use localhost or HTTPS for browser encoding support. Available video codecs vary by device. Exports include replay audio by default even when playback is muted. Uncheck **Include replay audio** for a silent clip. If audio is blocked, tap the speaker or Play. Keep the dashboard's recording files outside this repository.
 
 ## Replay format
 

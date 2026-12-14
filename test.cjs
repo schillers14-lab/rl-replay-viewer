@@ -7,7 +7,7 @@ const noop = () => {};
 const element = { style: {}, addEventListener: noop, setAttribute: noop, classList: { toggle: noop } };
 const page = vm.createContext({
   document: { getElementById: () => element, querySelectorAll: () => [], addEventListener: noop },
-  window: { addEventListener: noop }, localStorage: { getItem: () => null }, navigator: {},
+  window: { addEventListener: noop }, localStorage: { getItem: key => key === 'rl-sound' ? '0' : null }, navigator: {},
   getComputedStyle: () => ({}), innerWidth: 844, innerHeight: 390, TextDecoder, URLSearchParams, location:{search:""}, setInterval: noop
 });
 for (const name of ['sound.js', 'arena3d.js', 'video.js']) vm.runInContext(read(name), page, {filename:name});
@@ -63,3 +63,15 @@ for (const depth of [1200,3300,3500,5500,5900,11000]) {
   assert.equal(render([car(4,depth)])[0].sprite,alone.sprite);
   assert.equal(render([car(4,depth)],undefined,1920,1080,2.25)[0].sprite,alone.sprite);
 }
+
+// The export checkbox controls the track independently of the playback speaker.
+const audioInput = read('index.html').match(/<input\b[^>]*id="recAudio"[^>]*>/)[0];
+const controls = {recAudio:{checked:/\bchecked\b/.test(audioInput)}, recAudioRow:{hidden:false}};
+page.document.getElementById = id => controls[id] || element;
+assert.equal(vm.runInContext('Sound.on()', page), false);
+assert.equal(page.recPlan().audio, true);
+controls.recAudio.checked = false;
+assert.equal(page.recPlan().audio, false);
+controls.recAudio.checked = true;
+controls.recAudioRow.hidden = true;
+assert.equal(page.recPlan().audio, false);

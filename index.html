@@ -163,7 +163,7 @@ main small {display:block;color:#a8b8cf;margin-top:20px}
         <div class="slabel">Size and shape</div>
         <div class="seg" id="recSize"><button data-v="small">Small · 480p</button><button data-v="hd">Sharp · 720p</button></div>
         <div class="seg" id="recShape" style="margin-top:6px"><button data-v="wide">Wide 16:9</button><button data-v="screen">As on this screen</button></div>
-        <label class="row small" id="recAudioRow" style="gap:8px;margin-top:12px"><input type="checkbox" id="recAudio"> Include replay audio</label>
+        <label class="row small" id="recAudioRow" style="gap:8px;margin-top:12px"><input type="checkbox" id="recAudio" checked> Include replay audio</label>
         <p class="muted small" id="vidNote" style="margin-top:10px"></p>
         <button class="bigb" id="recGo">Make the video</button>
       </div>
@@ -1082,7 +1082,7 @@ $('recGo').onclick = async () => {
   $('viewer').classList.add('saving');
   let lock;
   try {
-    if (REC.mode.cfg && (REC.mode.cfg.width !== p.w || REC.mode.cfg.height !== p.h))
+    if (REC.mode.cfg && (REC.mode.cfg.width !== p.w || REC.mode.cfg.height !== p.h || !!REC.mode.audio !== p.audio))
       REC.mode = await Video.plan(p, REC.slow);
     try { lock = navigator.wakeLock?.request('screen').catch(() => null); } catch (_) {}
     if (REC.stop || V.d!==d) return;
