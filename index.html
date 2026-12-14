@@ -1,0 +1,1172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Training replay viewer</title>
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #0f0f10; --card: #191919; --raised: #232325; --line: #2c2c2f; --text: #efefef; --text2: #9c9c9c; --text3: #6f6f73;
+  --accent: #338ced; --good: #0aac23; --warn: #fbb315; --bad: #dc3c3d;
+  --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263; --s9: #c4c4c8;
+  --blue: #3987e5; --orange: #e06a35;
+  --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px);
+  --safe-l: env(safe-area-inset-left, 0px); --safe-r: env(safe-area-inset-right, 0px);
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+body { padding: calc(var(--safe-t) + 10px) calc(var(--safe-r) + 14px) calc(var(--safe-b) + 84px) calc(var(--safe-l) + 14px); min-height: 100vh; overscroll-behavior-y: contain; }
+/* the status bar and the camera island can sit on any edge (on a folding phone's outer screen they are on the side): nothing scrolls under them */
+body::before { content: ''; position: fixed; top: 0; left: 0; right: 0; height: var(--safe-t); background: var(--bg); z-index: 15; }
+h1 { font-size: 13px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--text2); margin: 0; }
+h2 { font-size: 15px; font-weight: 600; margin: 0 0 2px; }
+p { margin: 0; }
+button, select, input { font: inherit; color: inherit; }
+.num { font-variant-numeric: tabular-nums; }
+.muted { color: var(--text2); } .small { font-size: 13px; }
+.btn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 14px; border: 0; border-radius: 14px; background: var(--raised);
+  font-weight: 600; font-size: 16px; }
+.btn.primary { background: var(--accent); color: #fff; } .btn.danger { background: #3a1c1d; color: #ff8d8d; }
+.btn:disabled { opacity: .45; } .btn:active:not(:disabled) { filter: brightness(1.2); }
+.btn.slim { padding: 10px 12px; font-size: 14px; width: auto; border-radius: 11px; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.seg { display: flex; background: var(--raised); border-radius: 11px; padding: 3px; gap: 2px; }
+.seg button { flex: 1; border: 0; background: none; padding: 8px 4px; border-radius: 9px; font-size: 13.5px; font-weight: 600; color: var(--text2); white-space: nowrap; }
+.seg button.sel { background: #3a3a3e; color: var(--text); }
+.seg.wrap { flex-wrap: wrap; } .seg.wrap button { flex: 1 1 30%; }
+.tog { display: flex; align-items: center; gap: 10px; padding: 8px 0; font-size: 15px; } .tog input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+.err { color: #ff8d8d; }
+#toast { position: fixed; left: calc(var(--safe-l) + 14px); right: calc(var(--safe-r) + 14px); bottom: calc(var(--safe-b) + 92px); background: #2d2d31; border-radius: 12px; padding: 12px 14px; font-size: 14px;
+  box-shadow: 0 8px 30px rgba(0,0,0,.5); z-index: 60; opacity: 0; transform: translateY(8px); transition: .2s; pointer-events: none; }
+#toast.show { opacity: 1; transform: none; }
+#viewer { position: fixed; inset: 0; background: #0b0c0e; z-index: 50; display: none; flex-direction: column; overscroll-behavior: contain; }
+#viewer.open { display: flex; }
+#vstage { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+#vstage canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+/* the viewer's sheets: view, ball cam settings, video */
+.sheet { position: absolute; left: 8px; right: 8px; bottom: 8px; max-height: calc(100% - var(--safe-t) - 76px); overflow-y: auto; background: rgba(20,20,23,.94); border: 1px solid var(--line); border-radius: 16px; padding: 10px 14px 14px; display: none; z-index: 2; touch-action: pan-y; }
+.sheet.open { display: block; }
+.shead { display: flex; align-items: center; justify-content: space-between; } .shead b { font-size: 16px; }
+.shead .vb { height: 36px; min-width: 36px; }
+.slabel { font-size: 12.5px; color: var(--text2); margin: 10px 0 5px; }
+.picks { display: flex; flex-wrap: wrap; gap: 6px; }
+.picks button { border: 1px solid var(--line); background: var(--raised); border-radius: 10px; padding: 8px 11px; font-size: 13.5px; font-weight: 600; min-height: 38px; }
+.picks button.sel { background: #3a3a3e; border-color: #7d7d83; }
+.picks button.tb { border-color: rgba(111,176,255,.5); color: #9cc8ff; } .picks button.to { border-color: rgba(255,154,99,.5); color: #ffb48a; }
+.picks button.tb.sel { background: #1d3a5f; border-color: #6fb0ff; } .picks button.to.sel { background: #5a3018; border-color: #ff9a63; }
+/* the ball cam's sheet is see-through and low, so the picture shows what each slider does */
+#shCam { background: rgba(20,20,23,.6); }
+.camd { display: grid; grid-template-columns: 96px 1fr 40px; align-items: center; gap: 8px; font-size: 13.5px; text-shadow: 0 1px 3px #000; } .camd input { margin: 0; height: 34px; } .camd b { text-align: right; }
+.bigb { width: 100%; border: 0; border-radius: 12px; background: var(--accent); color: #fff; font-weight: 700; padding: 12px; margin-top: 12px; }
+.bigb.plain { background: var(--raised); color: var(--text); }
+#recProg progress { width: 100%; height: 8px; margin: 12px 0 6px; accent-color: var(--accent); }
+#recVid { width: 100%; max-height: 34vh; border-radius: 10px; background: #000; margin: 8px 0 4px; }
+#vtop, #vbar { position:absolute; left:var(--safe-l); right:var(--safe-r); display:flex; pointer-events:none; align-items:center; transition:opacity .18s; }
+#vtop { top:calc(var(--safe-t) + 5px); margin:0 9px; justify-content:space-between; }
+#vtop .row { gap:6px; }
+.vb { border:1px solid rgba(214,236,255,.19); background:rgba(8,18,36,.8); border-radius:8px; min-width:42px; height:42px; font-size:14px; font-weight:650; padding:0 10px; display:inline-flex; align-items:center; justify-content:center; gap:5px; }
+.vb svg { width:19px; height:19px; fill:currentColor; flex-shrink:0; }
+#viewer button:active { filter:brightness(1.35); }
+#vtop button, #vbar .row, #vseek { pointer-events:auto; }
+#vview { max-width:149px; }
+#vview span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#vview::after { content:''; width:6px; height:6px; border-right:2px solid currentColor; border-bottom:2px solid currentColor; transform:rotate(45deg) translateY(-1px); margin:-3px 0 0 3px; }
+#vbar { bottom:0; padding:18px 16px calc(var(--safe-b) + 2px); flex-direction:column; background:linear-gradient(transparent,rgba(2,8,20,.78)); }
+#vbar .row { justify-content:center; gap:3px; padding:3px; background:rgba(7,16,36,.85); border:1px solid rgba(255,255,255,.16); border-radius:12px; }
+#vbar .vb { background:none; border:none; padding:0 10px; }
+#vbar #vplay { background:#edf6ff; color:#0d2341; min-width:50px; }
+#vplay.paused .stopIcon,#vplay:not(.paused) .startIcon, #vsnd.muted .soundOn, #vsnd:not(.muted) .soundOff { display:none; }
+#vbar #vspeed { font-variant-numeric:tabular-nums; color:#a7d9ff; min-width:55px; }
+#vtimeline { display:flex; align-items:center; width:100%; height:29px; gap:10px; font-size:11px; font-weight:600; }
+#vtrack { min-width:0; position:relative; flex:1; display:flex; align-items:center; }
+#vseek { --at:0%; min-width:0; margin:0; height:29px; appearance:none; -webkit-appearance:none; background:transparent; cursor:pointer; }
+#vseek::-webkit-slider-runnable-track { background:linear-gradient(90deg,#64bbff var(--at),#ffffff58 var(--at)); height:4px; border-radius:2px; }
+#vseek::-webkit-slider-thumb { appearance:none; -webkit-appearance:none; width:13px; height:13px; margin-top:-4.5px; border-radius:50%; background:#fff; box-shadow:0 0 4px #06122f; }
+#vmarks { pointer-events:none; position:absolute; inset:0 6.5px; }
+#vmarks i { position:absolute; top:11px; width:7px; height:7px; transform:translateX(-50%) rotate(45deg); box-shadow:0 0 0 1px #142135; }
+#viewer.saving #vbar, #viewer.saving #vtop .row, #viewer.clean #vtop, #viewer.clean #vbar { opacity:0; visibility:hidden; }
+#viewer .sheet { left:calc(var(--safe-l) + 8px); right:calc(var(--safe-r) + 8px); bottom:calc(var(--safe-b) + 84px); max-height:calc(100% - var(--safe-t) - var(--safe-b) - 142px); max-width:610px; margin:auto; background:rgba(8,18,34,.96); border-color:#354962; }
+#viewer .sheet .seg, #viewer .sheet .picks button { background-color:#152740; }
+#viewer .sheet .sel { outline:1px solid #57aafa; }
+#viewer .sheet .muted, #viewer .sheet .slabel, #viewer .sheet .seg button:not(.sel) { color:#b0c0d6; }
+#viewer #shCam { background:rgba(9,21,41,.72); }
+#viewer [hidden] { display:none; }
+@media (max-width:680px) {
+  #vview { max-width:calc(50vw - 138px - var(--safe-r)); padding:0 7px; font-size:12px; }
+  #vtop .row { gap:4px; }
+  #vbar { padding-left:6px; padding-right:6px; }
+  #vbar .vb { padding:0 7px; }
+}
+@media (max-width:470px) {
+  #vsnd { position:absolute; top:48px; right:0; }
+  #vview { max-width:calc(50vw - 90px - var(--safe-r)); }
+  #vbar .row { width:100%; }
+  #vbar .vb { flex:1; font-size:13px; padding:0 2px; min-width:38px; }
+}
+@media (min-width:520px) and (orientation:landscape) {
+  #vbar { display:grid; grid-template-columns:auto auto auto 1fr auto auto auto; gap:3px; padding:16px 9px calc(var(--safe-b) + 3px); }
+  #vbar .row { display:contents; }
+  #vbar .vb { pointer-events:auto; background:rgba(7,16,36,.65); }
+  #vtimeline { grid-area:1/4; padding:0 9px; }
+  #viewer .sheet { bottom:calc(var(--safe-b) + 50px); max-height:calc(100% - var(--safe-t) - var(--safe-b) - 103px); }
+}
+
+body {display:grid;place-items:center;min-height:100dvh;padding:20px;background:radial-gradient(ellipse at top,#153354,#070e19 75%)}
+main {width:min(420px,100%);text-align:center}
+main h1 {font-size:32px;letter-spacing:-1px;text-transform:none;font-weight:750}
+main p {color:#b0c2d9;margin:10px 0 24px}
+main button {cursor:pointer}
+main small {display:block;color:#a8b8cf;margin-top:20px}
+</style></head><body>
+<main>
+<h1>Training replay viewer</h1>
+<p>Watch a match from any car or follow the ball from the stands.</p>
+<input hidden type="file" id="file" accept=".json,.bin">
+<button class="bigb" id="choose">Open replay</button>
+<button class="bigb plain" id="demo">Watch sample</button>
+<small>Simulator v2 JSON or compact binary · Files stay on your device</small>
+</main>
+<div id="toast"></div>
+<div id="edgeProbe" style="position:fixed;visibility:hidden;pointer-events:none;padding:var(--safe-t) var(--safe-r) var(--safe-b) var(--safe-l)"></div>
+
+<div id="viewer">
+  <div id="vstage">
+    <canvas id="vgl"></canvas>
+    <canvas id="vcanvas"></canvas>
+    <div class="sheet" id="shView">
+      <div class="shead"><b>View</b><button class="vb" data-close aria-label="Close">✕</button></div>
+      <div class="slabel">Picture</div>
+      <div class="seg" id="lookSeg"><button data-look="real">Realistic</button><button data-look="classic">Classic</button></div>
+      <div class="slabel">The whole pitch · drag to turn, pinch to zoom</div>
+      <div class="picks" id="viewPicks"></div>
+      <div class="slabel">Ball cam · pause and drag to inspect a car, pinch to zoom</div>
+      <div class="picks" id="povPicks"></div>
+      <div class="slabel" id="dashLabel">Dashes</div>
+      <div class="picks" id="dashPicks"></div>
+      <div class="slabel">Hear one sound by itself</div>
+      <div class="picks" id="sndPicks"><button data-snd="hit,.2">Soft touch</button><button data-snd="hit,1">Hard shot</button><button data-snd="bounce,1">Bounce</button><button data-snd="wall,1">Ball on wall</button><button data-snd="post,1">Post</button><button data-snd="jump,1">Jump</button><button data-snd="jump2,1">Double jump</button><button data-snd="flip,1">Dodge</button><button data-snd="land,1">Landing</button><button data-snd="light,1">Boost on</button><button data-snd="loop:boost,1">Boost roar</button><button data-snd="unlight,1">Boost off</button><button data-snd="pad,1">Small pad</button><button data-snd="bigpad,1">Big pad</button><button data-snd="sonic,1">Supersonic</button><button data-snd="loop:idle,1">Engine idle</button><button data-snd="loop:revs,1">Engine flat out</button><button data-snd="loop:tyres,1">Powerslide</button><button data-snd="loop:wind,1">Wind</button><button data-snd="bump,1">Bump</button><button data-snd="demo,1">Demolition</button><button data-snd="goal,1">Goal</button><button data-snd="loop:crowd,1">Crowd</button><button data-snd="go,1">Kickoff</button><button data-snd="end,1">Final whistle</button></div>
+    </div>
+    <div class="sheet" id="shCam">
+      <div class="shead"><b>Ball cam settings</b><button class="vb" data-close aria-label="Close">✕</button></div>
+      <div id="camDials"></div>
+      <div class="row" style="margin-top:10px;gap:10px"><span class="muted small">For every player's view. Kept on this device.</span><button class="vb" id="camStd">Standard</button></div>
+    </div>
+    <div class="sheet" id="shVideo">
+      <div class="shead"><b>Save as a video</b><button class="vb" data-close aria-label="Close">✕</button></div>
+      <div id="recForm">
+        <div class="slabel">Picture</div>
+        <div class="seg" id="recPic"><button data-v="pov">A player's view</button><button data-v="real">Realistic</button><button data-v="classic">Classic</button></div>
+        <div class="picks" id="recWho" style="margin-top:6px"></div>
+        <div class="slabel">Part</div>
+        <div class="seg" id="recPart"><button data-v="all">Whole game</button><button data-v="goal">From here to the next goal</button></div>
+        <div class="slabel">Size and shape</div>
+        <div class="seg" id="recSize"><button data-v="small">Small · 480p</button><button data-v="hd">Sharp · 720p</button></div>
+        <div class="seg" id="recShape" style="margin-top:6px"><button data-v="wide">Wide 16:9</button><button data-v="screen">As on this screen</button></div>
+        <label class="row small" id="recAudioRow" style="gap:8px;margin-top:12px"><input type="checkbox" id="recAudio"> Include replay audio</label>
+        <p class="muted small" id="vidNote" style="margin-top:10px"></p>
+        <button class="bigb" id="recGo">Make the video</button>
+      </div>
+      <div id="recProg" hidden>
+        <progress id="recBar" max="1" value="0"></progress>
+        <p class="muted small num" id="recText"></p>
+        <button class="bigb plain" id="recStop">Cancel</button>
+      </div>
+      <div id="recDone" hidden>
+        <video id="recVid" controls playsinline></video>
+        <p class="muted small" id="recInfo"></p>
+        <button class="bigb" id="recSave">Save to this device</button>
+        <button class="bigb plain" id="recShare">Share…</button>
+        <button class="bigb plain" id="recAgain">Make another</button>
+      </div>
+    </div>
+  </div>
+  <div id="vtop">
+    <button class="vb" id="vclose" aria-label="Close replay"><svg viewBox="0 0 24 24"><path d="M5 5L19 19M5 19L19 5" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg></button>
+    <div class="row">
+      <button class="vb" id="vsnd" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M2 8h4l6-5v18l-6-5H2z"/><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path class="soundOn" d="M15 8q4 4 0 8m3-11q7 7 0 14"/><path class="soundOff" d="m16 9 6 6m-6 0 6-6"/></g></svg></button>
+      <button class="vb" id="vview" aria-label="Choose replay view"><span>Angle</span></button>
+    </div>
+  </div>
+  <div id="vbar">
+    <div class="row">
+      <button class="vb" id="vprev" aria-label="Previous goal"><svg viewBox="0 0 24 24"><path d="M4 4h3v16H4zM20 4v16L8 12z"/></svg></button>
+      <button class="vb" id="vplay" aria-label="Pause"><svg viewBox="0 0 24 24"><path class="stopIcon" d="M5 3h5v18H5zm9 0h5v18h-5z"/><path class="startIcon" d="M6 3v18l15-9z"/></svg></button>
+      <button class="vb" id="vnext" aria-label="Next goal"><svg viewBox="0 0 24 24"><path d="M17 4h3v16h-3zM4 4v16l12-8z"/></svg></button>
+      <button class="vb" id="vspeed" aria-label="Playback speed">1×</button>
+      <button class="vb" id="vcamb" aria-label="Ball cam settings">Cam</button>
+      <button class="vb" id="vvid" aria-label="Save as a video">Video</button>
+    </div>
+    <div id="vtimeline" class="num">
+      <span id="vtime">0:00</span>
+      <div id="vtrack"><input type="range" id="vseek" min="0" max="1" value="0" step="1" aria-label="Position in the game"><div id="vmarks"></div></div>
+      <span id="vtotal"></span>
+    </div>
+  </div>
+</div>
+
+<script src="arena3d.js"></script>
+<script src="sound.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function toast(text, bad) {
+  const t = $('toast'); t.textContent = text; t.className = 'show' + (bad ? ' err' : '');
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.className = '', 3200);
+}
+// ----- the replay viewer -----
+// Two pictures of the same recording. "Realistic" is a WebGL scene (arena3d.js) seen in perspective: the whole pitch
+// from any angle, or any player's ball cam. "Classic" is a flat drawing with no perspective, so sizes read true.
+// Both show the game the right way round: looking at the orange goal, +x is on the left (the game's own convention).
+const F = { hx: 4096, hy: 5120, corner: 1152, goalW: 893, goalD: 880, goalH: 643 };
+const QUARTER = [[0, 4240, 0], [1792, 4184, 0], [3072, 4096, 1], [940, 3308, 0], [0, 2816, 0], [3584, 2484, 0], [1788, 2302, 0], [2048, 1036, 0], [0, 1024, 0], [3584, 0, 1], [1024, 0, 0]];
+const PADS = [...new Map(QUARTER.flatMap(([x, y, big]) => [[x, y], [-x, y], [x, -y], [-x, -y]].map(p => [p.join(), [p[0], p[1], big]]))).values()];
+const VIEWS = [['Angle', 0, 44], ['Ball', 0, 38, 2.8], ['Top', 0, 90], ['Side', 90, 28], ['Corner', 38, 36], ['Broadcast', 68, 19, 1]];     // name, turn, tilt, zoom on the ball
+const SPEEDS = [1, 2, 4, 0.5, 0.25];
+const TEAM = [[57, 135, 229], [224, 106, 53]];
+// the ball cam: settings common among professionals, as the starting point
+const CAM_STD = { fov: 110, distance: 270, height: 100, angle: -4, stiffness: .45 };
+const CAM_DIALS = [['fov', 'Field of view', 60, 110, 1], ['distance', 'Distance', 100, 400, 10], ['height', 'Height', 40, 200, 10], ['angle', 'Angle', -15, 0, 1], ['stiffness', 'Stiffness', 0, 1, .05]];
+const CAMSET = { ...CAM_STD };
+try { const kept = JSON.parse(localStorage.getItem('rl-cam') || '{}'); CAM_DIALS.forEach(([k, , lo, hi]) => { if (typeof kept[k] === 'number') CAMSET[k] = Math.max(lo, Math.min(hi, kept[k])); }); } catch (e) { }
+const V = { d: null, file: '', t: 0, playing: true, speed: 0, view: 0, yaw: 0, tilt: 52, zoom: 1, follow: false, pov: -1,
+  look: localStorage.getItem('rl-look') === 'classic' ? 'classic' : 'real', gl: undefined, raf: 0, last: 0, pointers: new Map(), pinch: 0, insets: {t:0,b:0,l:0,r:0}, hold:null };
+const REC = { busy: false, stop: false, slow: false, pic: 'real', slot: 0, part: 'all', size: 'small', shape: 'wide', canvas: null, out: null, url: '' };
+
+// The server can send a JSON header then signed 16-bit differences, one
+// channel at a time. Older servers and nonstandard files still send JSON.
+function decodeGame(data, compact) {
+  const bytes=new Uint8Array(data), end=compact ? bytes.indexOf(10) : bytes.length;
+  const d=JSON.parse(new TextDecoder().decode(bytes.subarray(0,end)));
+  if (!compact) return d;
+  const view=new DataView(data);
+  let pos=end+1;
+  if (pos+2*d.frames*(3+d.cars*11)!==bytes.length) throw Error('Incomplete replay.');
+  function track(width) {
+    const a=new Int16Array(width*d.frames);
+    for (let k=0;k<width;k++) {
+      let v=0;
+      for (let j=k;j<a.length;j+=width) {
+        v+=view.getInt16(pos,true); pos+=2; a[j]=v;
+      }
+    }
+    return a;
+  }
+  d.ball=track(3);
+  d.cars=Array.from({length:d.cars},()=>track(11));
+  return d;
+}
+
+let loading=false;
+async function openGame(file,buffer) {
+  if (loading || REC.busy || V.d) return;
+  loading=true;
+  try {
+    Sound.unlock();
+    const d=decodeGame(buffer,file.endsWith('.bin'));
+    if (d.v!==2 || !Number.isInteger(d.frames) || d.frames<2 || !(d.fps>0) ||
+        d.ball?.length!==3*d.frames || !Array.isArray(d.cars) || !d.cars.length ||
+        d.cars.length%2 || d.cars.some(c=>c.length!==11*d.frames))
+      throw Error('Expected a v2 simulator replay with complete ball and car tracks.');
+    d.blue=String(d.blue || 'Blue'); d.orange=String(d.orange || 'Orange');
+    d.goals ??= []; d.seconds ??= d.frames/d.fps;
+    if (!Number.isFinite(d.fps) || !Number.isFinite(d.seconds) ||
+        !Array.isArray(d.goals) || !d.goals.every(g => Number.isInteger(g.f) && [0,1].includes(g.team)) ||
+        (d.dashes != null && (!Array.isArray(d.dashes) || !d.dashes.every(row =>
+          Array.isArray(row) && row.length===3 && row.every(Number.isInteger) &&
+          row[1]>=0 && row[1]<d.cars.length && row[2]>0))))
+      throw Error('Check replay timing, goals and dash events.');
+    delete d.sounds;
+    prepare(d);
+    Object.assign(V, { d, file, t: 0, playing: true, speed: 0, pov: -1, last: 0 });
+    REC.out = null;
+    $('vspeed').textContent = '1×';
+    let angle=0, pov=0;
+    try { [angle,pov]=JSON.parse(localStorage.getItem('rl-view')||'[0,0]'); } catch (_) {}
+    setView(VIEWS[angle] && (angle!==5 || V.look==='real') ? angle : 0);
+    if (V.look==='real' && Number.isInteger(pov) && pov>=0 && pov<d.cars.length) V.pov=pov;
+    V.hold=null; viewChanged();
+    $('vmarks').innerHTML=d.goals.map(g=>'<i style="left:'+100*g.f/(d.frames-1)+'%;background:'+PLATE[g.team]+'"></i>').join('');
+    $('vtotal').textContent=minutes(d.frames/d.fps);
+    $('vseek').max = d.frames - 1;
+    $('viewer').classList.add('open');
+    history.pushState({ viewer: 1 }, '');
+    cancelAnimationFrame(V.raf); V.raf=0; controls(true);
+
+  } catch (e) { toast(e.message,true); }
+  finally { loading=false; }
+}
+function closeGame(fromBack) {
+  if (!V.d) return;
+  REC.stop = true;                                                           // a video being made is given up
+  clearTimeout(V.hide); V.pointers.clear(); PLATES.clear();
+  cancelAnimationFrame(V.raf); V.raf=0; V.d = null; $('viewer').classList.remove('open'); Sound.quiet();
+  document.querySelectorAll('#vstage .sheet').forEach(s => s.classList.remove('open'));
+  clearVideo();
+  if (!fromBack) history.back();
+}
+window.addEventListener('popstate', () => closeGame(true));
+// What the recording does not say outright: the players' names, where each new point starts, and which boost pads are empty when.
+function prepare(d) {
+  // Recorded positions, directions, boost and flags fit in signed shorts.
+  // Store short tracks at two bytes per value.
+  if (Array.isArray(d.ball)) {
+    const track=a=>a.every(v=>v===(v<<16>>16)) ? new Int16Array(a) : a;
+    d.cars=d.cars.map(track); d.ball=track(d.ball);
+  }
+  const half = d.cars.length / 2, names = Array.isArray(d.names) ? d.names : [];
+  d.names = d.cars.map((_, s) => {
+    const name = names[s];
+    if (typeof name === 'string' && name.trim()) return name.trim();
+    const team = s < half ? d.blue || 'Blue' : d.orange || 'Orange';
+    return `${team} ${s % half + 1}`;
+  });
+  const moved = (arr, n, i) => Math.abs(arr[n * i + n] - arr[n * i]) + Math.abs(arr[n * i + n + 1] - arr[n * i + 1]) > 900;
+  d.cuts = [];                                                               // a new point: the ball is suddenly somewhere else
+  for (let i = 0; i + 1 < d.frames; i++) if (moved(d.ball, 3, i)) d.cuts.push(i + 1);
+  const cut = new Set(d.cuts);
+  // A goal timestamp can round to the first frame of the next kickoff.
+  // Celebrate on the final frame with the ball actually inside the goal.
+  d.goals = d.goals.map(g=>({ ...g, f:Math.min(d.frames-1,cut.has(g.f)?g.f-1:g.f) }));
+  // Empty pads are not recorded. They are worked out: a car's boost going up beside a pad means it took that pad,
+  // which then stays empty for 4 seconds (10 for a big one) or until the next kickoff.
+  d.padOff = PADS.map(() => []);
+  d.cars.forEach(c => {
+    for (let i = 1; i < d.frames; i++) {
+      if (c[11 * i + 9] <= c[11 * i - 2] || ((c[11 * i + 10] | c[11 * i - 1]) & 1) || cut.has(i) || moved(c, 11, i - 1) || c[11 * i + 2] > 260) continue;
+      let best = -1, near = 1e9;
+      PADS.forEach(([x, y, big], k) => { const gap = Math.hypot(c[11 * i] - x, c[11 * i + 1] - y); if (gap < (big ? 330 : 260) && gap < near) { near = gap; best = k; } });
+      if (best < 0) continue;
+      d.padOff[best].push([i, Math.min(i + (PADS[best][2] ? 10 : 4) * d.fps, d.cuts.find(f => f > i) ?? Infinity)]);
+    }
+  });
+  // Dashes are noted by the recorder from the simulator: [picture, car, place in its chain]. Here: each car's own
+  // list for the tags over the cars, and the chains for the list in the View sheet. Older recordings have none.
+  d.dashOf = d.cars.map((_, s) => (d.dashes || []).filter(x => x[1] === s));
+  d.chains = [];
+  (d.dashes || []).forEach(([f, s, n]) => { if (n === 1) d.chains.push({ f, s, n }); else { const c = d.chains.filter(x => x.s === s).pop(); if (c) c.n = n; } });
+  d.sounds = Sound.plan(d,PADS);
+  d.effects = d.sounds.filter(e=>LIFE[e.kind]).map(e=>eventOf(d,e));
+  d.touches = d.effects.filter(e=>e.kind==='hit');
+  d.wheel = d.cars.map(c=>wheelTrack(d,c));
+  d.spin = rotationTrack(d,cut);
+  d.yaw = d.cars.map(c=>headings(d,c,cut));
+}
+function setView(i) { V.view = i; V.pov = -1; V.yaw = VIEWS[i][1]; V.tilt = VIEWS[i][2]; V.zoom = VIEWS[i][3] || 1; V.follow = !!VIEWS[i][3]; viewChanged(); }
+function viewChanged() {
+  V.inspect=null;
+  const d = V.d;
+  $('vview').firstElementChild.textContent = V.pov >= 0 && d ? d.names[V.pov] : VIEWS[V.view][0];
+  $('vview').style.color = V.pov < 0 || !d ? '' : V.pov < d.cars.length / 2 ? '#9cc8ff' : '#ffb48a';
+  if (!d) return;
+  [...$('lookSeg').children].forEach(b => b.classList.toggle('sel', b.dataset.look === V.look));
+  $('viewPicks').innerHTML = VIEWS.slice(0,V.look==='classic'?5:6).map((v, i) => `<button data-view="${i}" class="${V.pov < 0 && V.view === i ? 'sel' : ''}">${v[0]}</button>`).join('');
+  $('povPicks').innerHTML = d.names.map((n, s) => `<button data-pov="${s}" class="${s < d.cars.length / 2 ? 'tb' : 'to'}${V.pov === s ? ' sel' : ''}">${esc(n)}</button>`).join('');
+  const when = f => `${Math.floor(f / d.fps / 60)}:${String(Math.floor(f / d.fps % 60)).padStart(2, '0')}`;
+  $('dashLabel').textContent = !d.dashes ? 'Dashes · not noted in this recording (new recordings have them)' : d.chains.length ? `Dashes · ${d.dashes.length} in ${d.chains.length} ${d.chains.length === 1 ? 'run' : 'runs'} · tap to watch one` : 'Dashes · none in this game';
+  $('dashPicks').innerHTML = d.chains.map((c, i) => `<button data-dash="${i}" class="${c.s < d.cars.length / 2 ? 'tb' : 'to'}">${when(c.f)} · ${esc(d.names[c.s])}${c.n > 1 ? ' ×' + c.n : ''}</button>`).join('');
+}
+// the realistic picture's drawer, made the first time it is wanted; null when this browser has no WebGL 2
+function scene3d() {
+  if (V.gl === undefined) {
+    V.gl = typeof Arena3D !== 'undefined' ? Arena3D.create($('vgl')) : null;
+    if (!V.gl) { V.look = 'classic'; V.pov = -1; if (V.view===5) setView(0); toast('This browser cannot draw the realistic picture. Showing the classic one.', true); }
+  }
+  return V.gl;
+}
+$('vgl').addEventListener('webglcontextlost', e => { e.preventDefault(); redraw(); });
+$('vgl').addEventListener('webglcontextrestored', () => { V.gl = undefined; redraw(); });       // the phone took the graphics memory back: build the scene again
+const GOAL_HOLD = 1.05;
+function redraw() {
+  if (V.d && !REC.busy && !V.raf && !document.hidden) V.raf = requestAnimationFrame(frame);
+}
+function seek(t) {
+  Sound.seek(); V.hold = null; V.t = Math.min(V.d.frames-1,Math.max(0,t));
+  V.last = performance.now(); redraw();
+}
+function frame(now) {
+  V.raf = 0;
+  const d = V.d; if (!d || REC.busy) return;
+  // Avoid spending four draws per recorded frame on a 120 Hz phone.
+  if (V.playing && V.last && now-V.last<10) return redraw();
+  const dt = Math.max(0, Math.min(.1, (now-(V.last||now))/1000)) * SPEEDS[V.speed]; V.last=now;
+  let ended=false;
+  if (V.playing) {
+    let advance = dt;
+    if (V.hold != null) {
+      V.hold += dt;
+      advance = Math.max(0,V.hold-GOAL_HOLD);
+      if (advance) V.hold=null;
+    }
+    if (advance) {
+      const goal=d.goals[through(d.goals,V.t)], t=V.t+advance*d.fps;
+      if (goal && t>=goal.f) { V.t=goal.f; V.hold=(t-goal.f)/d.fps; }
+      else V.t=t;
+    }
+    if (V.t>=d.frames-1 && V.hold==null) {
+      V.t=d.frames-1; V.playing=false; ended=true; controls(true);
+    }
+  }
+  const tick=Math.round(V.t);
+  if (+$('vseek').value!==tick || V.tick!==tick) {
+    V.tick=tick; $('vseek').value=tick;
+    $('vseek').style.setProperty('--at',(100*tick/(d.frames-1))+'%');
+  }
+  const label=minutes(tick===d.frames-1 ? d.frames/d.fps : tick/d.fps);
+  if ($('vtime').textContent!==label) $('vtime').textContent=label;
+  if ($('vplay').classList.contains('paused')===V.playing) {
+    $('vplay').classList.toggle('paused',!V.playing);
+    $('vplay').setAttribute('aria-label',V.playing?'Pause':'Play');
+  }
+  paint(ended);
+  if (V.playing) redraw();
+}
+// The flags in new v2 recordings include five steering positions, handbrake
+// and wheel contact. For old files infer the steering angle from the turn rate.
+// Integrate signed travel once so wheel rotation is identical after a seek.
+const STEER = [0, -1, 1, -.5, .5];
+function wheelTrack(d, c) {
+  const out = new Float32Array(d.frames * 2);
+  let roll = 0, steer = 0, spin = 0;
+  for (let i = 0; i < d.frames; i++) {
+    const j = 11*i, flags = c[j+10], prev = j-11;
+    const dx = c[j]-c[prev], dy = c[j+1]-c[prev+1], dz = c[j+2]-c[prev+2];
+    if (!i || flags & 1 || c[prev+10] & 1 || Math.abs(dx)+Math.abs(dy) > 900) {
+      roll = spin = 0; steer = d.wheels ? .58 * (STEER[flags >> 2 & 7] || 0) : 0;
+    } else {
+      const along = (dx*c[j+3] + dy*c[j+4] + dz*c[j+5]) * .01;
+      const ground = onWheels(d, c, j);
+      spin = ground ? along : spin * .978;
+      roll += spin;
+      const limit = .59 - .36 * Math.min(1, Math.abs(along)*d.fps/2000);
+      let angle;
+      if (d.wheels) angle = limit * (STEER[flags >> 2 & 7] || 0);
+      else if (ground) {
+        const ax = c[prev+3], ay = c[prev+4], az = c[prev+5], bx = c[j+3], by = c[j+4], bz = c[j+5];
+        const turn = ((ay*bz-az*by)*c[j+6]+(az*bx-ax*bz)*c[j+7]+(ax*by-ay*bx)*c[j+8]) * 1e-6;
+        angle = Math.max(-limit,Math.min(limit,Math.atan(105 * turn * Math.sign(along) / Math.max(7,Math.abs(along)))));
+      } else angle = 0;
+      steer += .54 * (angle - steer);
+    }
+    out[2*i] = roll; out[2*i+1] = steer;
+  }
+  return out;
+}
+function onWheels(d, c, j) {
+  if (d.wheels) return !(c[j+10] & 64);
+  return c[j+2] < 39 && c[j+8] > 72 || c[j+2] > 1998 && c[j+8] < -75 ||
+    Math.abs(c[j])+Math.abs(c[j+1]) > 7965 && Math.abs(c[j+8]) < 65 ||
+    Math.abs(c[j]) > 4030 && Math.abs(c[j+6]) > 70 || Math.abs(c[j+1]) > 5055 && Math.abs(c[j+7]) > 70;
+}
+// Ball orientation isn't recorded. Integrate rolling contact and carry its
+// angular velocity while the ball is airborne. Reset on a kickoff.
+function rotationTrack(d, cut) {
+  const q = new Float32Array(4*d.frames), b = d.ball;
+  let x=0, y=0, z=0, w=1, ax=0, ay=0;
+  for (let i = 0; i < d.frames; i++) {
+    const j = i*3;
+    if (!i || cut.has(i)) { x=y=z=ax=ay=0; w=1; }
+    else {
+      const k = b[j+2] < 120 ? .9 : .035;
+      ax += k * ((b[j-2]-b[j+1])/186 - ax); ay += k * ((b[j]-b[j-3])/186 - ay);
+      const a = Math.hypot(ax,ay), h = Math.sin(Math.min(.31,a)) / (a || 1), s = Math.cos(Math.min(.31,a));
+      const u = ax*h, v = ay*h;
+      const X = x*s + u*w + v*z, Y = y*s + v*w - u*z, Z = z*s + u*y - v*x;
+      w = w*s - u*x - v*y; x=X; y=Y; z=Z;
+    }
+    q[4*i]=x; q[4*i+1]=y; q[4*i+2]=z; q[4*i+3]=w;
+  }
+  return q;
+}
+function rotationAt(d, i, a) {
+  const q=d.spin, j=i*4, lerp=k=>q[j+k]+(q[j+k+4]-q[j+k])*a;
+  const x=lerp(0), y=lerp(1), z=lerp(2), w=lerp(3), s=2/(x*x+y*y+z*z+w*w || 1);
+  return [1-s*(y*y+z*z),s*(x*y+z*w),s*(x*z-y*w),s*(x*y-z*w),1-s*(x*x+z*z),s*(y*z+x*w),s*(x*z+y*w),s*(y*z-x*w),1-s*(x*x+y*y)];
+}
+const LIFE = { jump: .29, jump2: .33, flip: .29, hit: .24, post: .23, land: .24, pad: .21, bigpad: .31, bump: .18, demo: .85, goal: 1.05 };
+function through(list, t, key="f") {
+  let lo=0, hi=list.length;
+  while (lo<hi) { const m=(lo+hi)>>>1; if ((key===null ? list[m] : list[m][key])<=t) lo=m+1; else hi=m; }
+  return lo;
+}
+function eventOf(d, e) {
+  const c = d.cars[e.slot], j = Math.floor(e.f)*11, life = LIFE[e.kind];
+  const team = e.kind==='goal' ? d.goals.find(g=>g.f===e.f)?.team : +(e.slot >= d.cars.length/2);
+  if (c && ['jump','jump2','flip','land'].includes(e.kind)) {
+    const f=[c[j+3]/100,c[j+4]/100,c[j+5]/100], u=[c[j+6]/100,c[j+7]/100,c[j+8]/100];
+    return { ...e, team, life, forward:f, u, r:[u[1]*f[2]-u[2]*f[1],u[2]*f[0]-u[0]*f[2],u[0]*f[1]-u[1]*f[0]] };
+  }
+  return { ...e, team, life };
+}
+// Sample each object independently. A respawn must not freeze the ball or any other car.
+function sample(d, t, hold = 0) {
+  const i = Math.max(0,Math.min(d.frames-2,Math.floor(t))), a = Math.max(0,Math.min(1,t-i));
+  const mix = (v,j,n,x) => v[j] + (v[j+n] - v[j])*x;
+  const cars = d.cars.map((c, slot) => {
+    const j=11*i, dx=c[j+11]-c[j], dy=c[j+12]-c[j+1], dz=c[j+13]-c[j+2];
+    const cut = Math.abs(dx)+Math.abs(dy)>900 || (c[j+10]^c[j+21])&1;
+    const u = cut && a<1 ? 0 : a, flags = c[j+(a===1?21:10)], track = d.wheel[slot];
+    const v = o => mix(c,j+o,11,u);
+    const p=[v(0),v(1),v(2)], f=unit([v(3),v(4),v(5)]), up=unit([v(6),v(7),v(8)]);
+    const r=unit([up[1]*f[2]-up[2]*f[1],up[2]*f[0]-up[0]*f[2],up[0]*f[1]-up[1]*f[0]]);
+    const speed = cut ? 0 : Math.hypot(dx,dy,dz)*d.fps;
+    const slide = cut ? 0 : Math.abs(dx*r[0]+dy*r[1]+dz*r[2])*d.fps;
+    return { slot, team: +(slot>=d.cars.length/2), gone: !!(flags&1), boosting: !!(flags&2), boost:v(9), p, f, u:up, r,
+      speed, ground:onWheels(d,c,j+(a===1?11:0)), slide, brake:!!(flags&32),
+      roll:mix(track,i*2,2,u), steer:mix(track,i*2+1,2,u) };
+  });
+  const j=3*i, gap=Math.abs(d.ball[j+3]-d.ball[j])+Math.abs(d.ball[j+4]-d.ball[j+1])>900;
+  const u=gap && a<1 ? 0 : a;
+  return { i, at:i+a, hold, blend:u, ball:[0,1,2].map(o=>mix(d.ball,j+o,3,u)), cars };
+}
+function unit(v) { const n = Math.hypot(...v) || 1; return [v[0]/n,v[1]/n,v[2]/n]; }
+
+// ----- cameras of the realistic picture -----
+// the whole pitch from a turn and a tilt (90 = straight down), from as far as it takes to fit the screen
+function orbitCam(view, st, aspect) {
+  const live = view.view === 5;
+  const yaw = view.yaw * Math.PI / 180, tilt = view.tilt * Math.PI / 180, fovY = (live ? 48 : 36) * Math.PI / 180;
+  const Fw = [Math.sin(yaw) * Math.cos(tilt), Math.cos(yaw) * Math.cos(tilt), -Math.sin(tilt)];
+  const fr = Arena3D.frameOf(Fw, [-Math.cos(yaw), Math.sin(yaw), 0]), ty = Math.tan(fovY / 2), tx = ty * aspect;
+  let dist = 0;
+  if (live) dist = Math.max(2870, 3530 / aspect) + .27 * st.ball[2];
+  else for (const z of [0, 700]) for (const [x, y] of [[F.hx, F.hy], [F.goalW, F.hy + F.goalD]]) for (const sx of [-1, 1]) for (const sy of [-1, 1]) {
+    const q = [x * sx, y * sy, z], depth = q[0] * fr.F[0] + q[1] * fr.F[1] + q[2] * fr.F[2];
+    dist = Math.max(dist, Math.abs(q[0] * fr.R[0] + q[1] * fr.R[1] + q[2] * fr.R[2]) / tx - depth, Math.abs(q[0] * fr.U[0] + q[1] * fr.U[1] + q[2] * fr.U[2]) / ty - depth);
+  }
+  dist = dist * (live ? 1 : 1.05) / view.zoom;
+  const aim = live ? [st.ball[0]*.94, st.ball[1]*.97, 190+st.ball[2]*.69] : view.follow ? [st.ball[0], st.ball[1], st.ball[2] * .6] : [0, 0, 200];
+  return { ...fr, eye: aim.map((v, k) => v - fr.F[k] * dist), fovY, near: live ? 30 : 120, far: 90000 };
+}
+// Smooth the horizontal camera arm in replay time. Unwrap angles before
+// filtering, so crossing north or flying directly over a car cannot flip
+// the camera in one frame. Each kickoff and respawn starts a new run.
+function headings(d,c,cut) {
+  const n=d.frames, q=new Float32Array(n), turn=2*Math.PI;
+  let start=0, prev=0;
+  for (let i=0;i<=n;i++) {
+    const j=i*11;
+    const fresh=!i || i===n || cut.has(i) || (c[j+10]^c[j-1])&1 || Math.abs(c[j]-c[j-11])+Math.abs(c[j+1]-c[j-10])>900;
+    if (fresh && i) {
+      for (let k=i-2;k>=start;k--) q[k]+=.71*(q[k+1]-q[k]);
+      start=i;
+      if (i===n) break;
+    }
+    const x=d.ball[3*i]-c[j], y=d.ball[3*i+1]-c[j+1];
+    let a=Math.atan2(y,x);
+    if (!fresh) a=x*x+y*y<4800 ? prev : a+turn*Math.round((prev-a)/turn);
+    prev=a;
+    q[i]=fresh?a:a+.71*(q[i-1]-a);
+  }
+  return q;
+}
+// Horizontal FOV on a 16:9 display. Work in the vertical plane of the arm.
+// In a pop-up, move back until the ball clears the clock and the car stays
+// above the lower edge without tilting the horizon or going below the turf.
+function ballCam(d, st, slot, aspect, headroom = 0) {
+  const car=st.cars[slot], p=car.p, s=CAMSET, rad=Math.PI/180;
+  const track=d.yaw[slot], i=st.i, a=st.blend;
+  const yaw=track[i]+(track[i+1]-track[i])*a, x=Math.cos(yaw), y=Math.sin(yaw);
+  const dx=st.ball[0]-p[0], dy=st.ball[1]-p[1], dz=st.ball[2]-p[2];
+  const along=dx*x+dy*y, side=Math.abs(dx*y-dy*x);
+  const dist=s.distance*(1+(1-s.stiffness)*.27*Math.min(1,car.speed/2300));
+  const angle=Math.atan2(dz-s.height,Math.max(300,Math.hypot(dx,dy)))+s.angle*rad;
+  const height=Math.max(34-p[2],s.height-dist*Math.sin(angle));
+  let ty=Math.tan(s.fov*rad/2)*9/16;
+  if (aspect<1) ty=Math.min(1.28,Math.max(ty,.59/aspect));
+  const tx=ty*aspect, high=Math.atan(Math.min(.73,1-2*headroom)*ty), low=Math.atan(.74*ty);
+  let back=Math.max(dist*.88,dist*Math.cos(angle),70/Math.sin(low),(side+107)/tx+55-along), look;
+  for (let k=0;k<7;k++) {
+    const c=Math.atan2(5-height,back), b=Math.atan2(dz-height,along+back);
+    const rc=Math.asin(60/Math.hypot(back,height-5));
+    const rb=Math.asin(Math.min(1,102/Math.hypot(back+along,dz-height)));
+    const bottom=Math.min(c-rc,b-rb)+low, top=Math.max(c+rc,b+rb)-high;
+    look=Math.min(bottom,Math.max(top,angle,c-.05));
+    const extra=top-bottom;
+    if (extra<=.001) break;
+    if (k<6) back+=extra*(back+110+.5*Math.abs(dz))*Math.max(1,.74/ty);
+  }
+  const f=[Math.cos(look)*x,Math.cos(look)*y,Math.sin(look)];
+  return { ...Arena3D.frameOf(f), eye:[p[0]-x*back,p[1]-y*back,p[2]+height], fovY:2*Math.atan(ty), near:8, far:36000 };
+}
+// Orbit a paused car in its own coordinate system. Follow the wheel angle
+// while scrubbing, even during a wall ride. A tap or Play restores ball cam.
+function inspectCam(c, orbit, aspect) {
+  const {yaw,tilt,dist}=orbit, x=Math.cos(yaw)*Math.cos(tilt), y=Math.sin(yaw)*Math.cos(tilt);
+  const at=c.p.map((p,k)=>p+10*c.f[k]+8*c.u[k]);
+  const eye=at.map((p,k)=>p+dist*(c.f[k]*x+c.r[k]*y+c.u[k]*Math.sin(tilt)));
+  // Slide along the ground when a low orbit would put the eye under the pitch.
+  if (eye[2]<7) {
+    const dx=eye[0]-at[0], dy=eye[1]-at[1], len=Math.hypot(dx,dy);
+    const r=Math.sqrt(Math.max(0,dist*dist-(at[2]-7)**2));
+    eye[0]=at[0]+(len?dx/len:1)*r; eye[1]=at[1]+(len?dy/len:0)*r; eye[2]=7;
+  }
+  return { ...Arena3D.frameOf(at.map((p,k)=>p-eye[k])), eye, fovY:2*Math.atan(Math.max(.46,.54/aspect)), near:4, far:36000 };
+}
+function sceneOf(d, st) {
+  const { i, at, ball, cars, hold } = st, effects = [], path = [];
+  const cut=d.cuts[through(d.cuts,at,null)-1] || 0;
+  for (let j=through(d.effects,at)-1; j>=0; j--) {
+    const e=d.effects[j], age=(at-e.f)/d.fps + hold;
+    if (e.f<cut || age>1.05) break;
+    if (age<e.life) effects.push({ ...e, age });
+  }
+  const hit = d.touches[through(d.touches,at)-1];
+  const tint = hit && hit.f>=cut && at-hit.f<d.fps*3 ? hit.team : null;
+  if (tint!=null && !hold && i>cut) {
+    const b=d.ball,j=3*i, speed=Math.hypot(b[j]-b[j-3],b[j+1]-b[j-2],b[j+2]-b[j-1])*d.fps;
+    if (speed>1120) {
+      path.push(ball);
+      for (let k=i; k>=Math.max(cut,hit.f,i-8); k--) path.push([b[3*k],b[3*k+1],b[3*k+2]]);
+    }
+  }
+  for (const car of cars) {
+    if (car.gone || !car.boosting) continue;
+    const c=d.cars[car.slot], pts=[];
+    for (let k=i; k>=cut && k>i-9; k--) {
+      const j=11*k;
+      if ((c[j+10]&3)!==2) break;
+      pts.push([c[j]-c[j+3]*.57,c[j+1]-c[j+4]*.57,c[j+2]-c[j+5]*.57+2]);
+    }
+    car.trail=pts;
+  }
+  return { ball, spin:rotationAt(d,i,st.blend), time:at/d.fps+hold, hold, cars, effects, tint, path,
+    pads:PADS.map(([x,y,big],k)=>[x,y,big,!d.padOff[k].some(([a,b])=>at>=a&&at<b)]) };
+}
+
+// ----- drawing -----
+// One picture of the moment st on the flat canvas g, w by h. view: { look, pov, yaw, tilt, zoom, follow }.
+// The realistic scene is drawn on the WebGL canvas at w·res by h·res; `copy` then copies it onto g (for a video).
+// k: how big the writing is.
+function picture(g, w, h, st, view, res, copy, k) {
+  if (view.look === 'classic' || V.gl?.gl.isContextLost()) { drawClassic(g, w, h, st, view); return null; }
+  const cam = view.pov<0 ? orbitCam(view,st,w/h) :
+    view.inspect && !st.cars[view.pov].gone ? inspectCam(st.cars[view.pov],view.inspect,w/h) : ballCam(V.d,st,view.pov,w/h,(copy?42*k:V.insets.t+43)/h);
+  scene3d().render(Math.round(w * res), Math.round(h * res), sceneOf(V.d, st), cam);
+  if (copy) g.drawImage($('vgl'), 0, 0, w, h);
+  plates(g, w, h, st, Arena3D.viewProj(cam, w / h), view.pov, k);
+  return cam;
+}
+function paint(ended = false) {
+  const d = V.d, stage = $('vstage'), cv = $('vcanvas'), dpr = Math.min(2, window.devicePixelRatio || 1), w = stage.clientWidth, h = stage.clientHeight;
+  if (!w || !h) return;
+  if (V.look === 'real' && !scene3d()) viewChanged();
+  $('vgl').style.visibility = V.look === 'real' ? 'visible' : 'hidden';
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+  const st = sample(d, V.t, V.hold || 0);
+  // Spend fewer pixels than the old 2x picture, even with a full-screen field.
+  const res = Math.min(1.5, dpr, Math.sqrt((V.pov<0?528000:610000)/(w*h)));
+  const cam = picture(g, w, h, st, V, res, false, 1);
+  Sound.frame(audioState(V,st,cam,w/h,V.playing,ended));
+  drawHud(g, w, h, d, st.at, 1, V.pov, true);
+}
+// The same camera-relative mix is used for playback and clips.
+function audioState(view,st,cam,aspect,playing,ended=false) {
+  const {pov}=view, d=V.d;
+  if (!cam) cam=orbitCam(view,st,aspect);
+  const target=pov>=0 ? st.cars[pov].p : view.follow ? st.ball : [0,0,200];
+  const gap=Math.hypot(...cam.eye.map((v,k)=>v-target[k]));
+  return {key:V.file,t:st.at,fps:d.fps,speed:view===V?SPEEDS[V.speed]:1,playing,ended,hold:!!st.hold,
+    cars:st.cars,ball:st.ball,events:d.sounds,ear:{pov,p:cam.eye,R:cam.R,ref:pov>=0?Math.max(520,gap*1.8):gap,
+    sinX:Math.sin(Math.atan(Math.tan(cam.fovY/2)*aspect))}};
+}
+const rounded = (g, x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
+const PLATE = ['#1676f2', '#f56811'], FONT = (weight,px) => weight+' '+px.toFixed(1)+'px "Segoe UI", system-ui, sans-serif';
+const PLATES = new Map();
+function polygon(g,points,fill) {
+  g.beginPath(); points.forEach(([x,y])=>g.lineTo(x,y)); g.closePath(); g.fillStyle=fill; g.fill();
+}
+function plateOf(name, team) {
+  const key = team+':'+name;
+  if (PLATES.has(key)) return PLATES.get(key);
+  const c=document.createElement('canvas'), g=c.getContext('2d'), text=name.toUpperCase();
+  const font=FONT(650,12);
+  g.font=font;
+  const w=Math.min(172,Math.ceil(g.measureText(text).width)+24), h=17;
+  c.width=3*w; c.height=3*h; g.scale(3,3);
+  const base=team?'#dd500c':'#125dcc';
+  const fill=g.createLinearGradient(0,0,0,h);
+  fill.addColorStop(0,team?'#ff8427':'#2689f9'); fill.addColorStop(1,base);
+  rounded(g,.5,.5,w-1,h-1,2.5); g.fillStyle=fill; g.fill();
+  g.lineWidth=1; g.strokeStyle=team?'#a43a07':'#084ca2'; g.stroke();
+  g.font=font; g.textAlign='center'; g.textBaseline='middle';
+  g.fillStyle='rgba(5,18,42,.36)'; g.fillText(text,(w+11)/2,h/2+1.2,w-22);
+  g.fillStyle='#fff'; g.fillText(text,(w+11)/2,h/2+.4,w-22);
+  const sprite={c,w,h,base}; PLATES.set(key,sprite); return sprite;
+}
+// Each plate tracks only its car. Draw distant cars first so closer plates
+// can pass in front without rearranging, shortening or hiding other names.
+function plates(g,w,h,st,vp,pov,k) {
+  const d=V.d, items=[];
+  const focal=Math.hypot(vp[1],vp[5],vp[9])*h*.5;
+  const ball=Arena3D.project(vp,st.ball,w,h);
+  const driver=pov>=0 && !st.cars[pov].gone && Arena3D.project(vp,st.cars[pov].p,w,h);
+  function dash(slot,x,y) {
+    const rows=d.dashOf[slot], last=rows[through(rows,st.at,0)-1];
+    if (!last || st.at-last[0]>d.fps*1.1) return;
+    const text=last[2]>1?'DASH ×'+last[2]:'DASH';
+    g.font=FONT(800,(slot===pov?16:11)*k); g.textAlign='center'; g.textBaseline='middle';
+    g.lineJoin='round'; g.lineWidth=3*k; g.strokeStyle='rgba(0,0,0,.7)'; g.strokeText(text,x,y);
+    g.fillStyle='#fff290'; g.fillText(text,x,y);
+  }
+  for (const c of st.cars) {
+    if (c.slot===pov || c.gone) continue;
+    const q=Arena3D.project(vp,c.p,w,h);
+    if (q && q[0]>=0 && q[0]<=w && q[1]>0 && q[1]<h+45*k) items.push({c,q});
+  }
+  items.sort((a,b)=>b.q[2]-a.q[2] || a.c.slot-b.c.slot);
+  g.save();
+  g.lineCap='butt'; g.imageSmoothingQuality='high';
+  for (const {c,q} of items) {
+    const sp=plateOf(d.names[c.slot],c.team), px=focal/q[2];
+    const s=Math.min(1.24*k,.8*k+px), pw=sp.w*s, ph=sp.h*s;
+    const x=Math.max(k,Math.min(w-pw-k,q[0]-pw/2));
+    const y=q[1]-Math.hypot(8*k,52*px)-ph-4*s;
+    // Let the ball and camera car show through a passing plate without moving it.
+    function opacity(p,rx,ry) {
+      if (!p) return 1;
+      const u=focal/p[2], dx=Math.max(0,x-p[0],p[0]-x-pw), dy=Math.max(0,y-p[1],p[1]-y-ph);
+      return .5+.5*Math.min(1,Math.hypot(dx/(rx*u+4*k),dy/(ry*u+4*k)));
+    }
+    g.globalAlpha=Math.min(opacity(ball,93,93),opacity(driver,74,42));
+    // Keep the name readable at a side edge, but leave the tip on the car's centerline.
+    const arrow=Math.max(x+6*s,Math.min(x+pw-6*s,q[0]));
+    polygon(g,[[arrow-4*s,y+ph-s],[arrow+4*s,y+ph-s],[q[0],y+ph+4*s]],sp.base);
+    g.drawImage(sp.c,x,y,pw,ph);
+    const cx=x+8.5*s, cy=y+ph/2, r=4.3*s;
+    g.lineWidth=2*s;
+    g.beginPath(); g.arc(cx,cy,r,0,2*Math.PI); g.strokeStyle='rgba(0,15,40,.48)'; g.stroke();
+    if (c.boost>0) {
+      g.beginPath(); g.arc(cx,cy,r,-Math.PI/2,-Math.PI/2+Math.PI*.02*c.boost);
+      g.strokeStyle='#ffe279'; g.stroke();
+    }
+    dash(c.slot,x+pw/2,y-8*k);
+  }
+  g.globalAlpha=1;
+  if (pov>=0 && !st.cars[pov].gone) dash(pov,w/2,h*.79);
+  g.restore();
+  if (pov<0) return;
+  const me=st.cars[pov], amount=Math.round(Math.max(0,Math.min(100,me.boost)));
+  const live=g.canvas===$('vcanvas'), shown=live && !$('viewer').classList.contains('clean');
+  const lift=live ? V.insets.b+(shown?(innerWidth>=520 && innerWidth>innerHeight?43:83):0) : 0;
+  const r=Math.min(48*k,h*.114,w*.094), cx=w-r-Math.min(w*.024,16*k)-(live?V.insets.r:0), cy=h-lift-r-10*k;
+  g.save(); g.translate(cx,cy); g.scale(r/45,r/45);
+  const dial=g.createRadialGradient(4,0,5,0,0,46);
+  dial.addColorStop(0,'rgba(12,22,37,.37)'); dial.addColorStop(.8,'rgba(11,22,37,.79)'); dial.addColorStop(1,'rgba(20,22,40,.27)');
+  g.fillStyle=dial; g.beginPath();g.arc(0,0,46,0,2*Math.PI);g.fill();
+  const a0=.72*Math.PI, span=1.56*Math.PI;
+  const arc=(r,width,part,c)=>{g.beginPath();g.arc(0,0,r,a0,a0+span*part);g.lineWidth=width;g.strokeStyle=c;g.stroke();};
+  arc(42,6,1,'rgba(7,17,34,.75)'); arc(46,1,1,'rgba(255,255,255,.73)');
+  arc(36,1,1,'rgba(255,255,255,.45)');
+  if (amount) {
+    const flame=g.createLinearGradient(-45,0,42,0);
+    flame.addColorStop(0,'#ff740e'); flame.addColorStop(.55,'#ffbd22'); flame.addColorStop(1,'#ffe773');
+    arc(42,5.7,amount/100,flame); arc(38.2,1.2,amount/100,me.boosting?'#fff':'#ffab40');
+  }
+  for (let i=0;i<=10;i++) {
+    const a=a0+span*i/10, x=Math.cos(a), y=Math.sin(a);
+    g.strokeStyle=i*10<=amount?'#fff7d2':'#85909c'; g.lineWidth=.9;
+    g.beginPath();g.moveTo(x*40,y*40);g.lineTo(x*45,y*45);g.stroke();
+  }
+  g.textAlign='center';g.textBaseline='middle';g.font=FONT(600,31);g.fillStyle='#fff';g.fillText(amount,0,-2);
+  g.font=FONT(750,8);g.fillStyle=me.boosting?'#ffe071':'#f5f6f8';g.fillText('B O O S T',0,18);
+  g.restore();
+  g.save();
+  const x=17*k+(live?V.insets.l:0),y=h-lift-28*k;
+  g.textAlign='left'; g.textBaseline='middle'; g.shadowColor='#040d1d'; g.shadowBlur=3*k; g.shadowOffsetY=1*k;
+  g.font='italic '+FONT(800,15*k); g.fillStyle=me.gone?'#ffb96f':'#ff7648'; g.fillText(me.gone?'DEMOLISHED':live && V.inspect?'FREE LOOK':'BALL CAM',x,y);
+  g.font=FONT(700,10*k); g.fillStyle='#fff'; g.fillText(d.names[pov].toUpperCase(),x,y+15*k,Math.min(166*k,w*.44));
+  g.restore();
+}
+// Replay and export share a scoreboard. Fit the team wings only where there
+// is room between the camera and audio controls.
+function drawHud(g,w,h,d,at,k,pov,live=false) {
+  const count=through(d.goals,at), score=[0,0];
+  for (let i=0;i<count;i++) score[d.goals[i].team]++;
+  const left=at>=d.frames-1 ? 0 : Math.max(0,Math.ceil(d.seconds-at/d.fps-.0001));
+  const clock=Math.floor(left/60)+':'+String(left%60).padStart(2,'0');
+  const y=(live?V.insets.t:0)+6*k;
+  g.save();g.translate(w/2,y);g.scale(k,k);
+  g.textAlign='center';g.textBaseline='middle';
+  const wings=live ? w-2*Math.max(V.insets.l,V.insets.r)>756 : w/k>440, h0=32;
+  g.fillStyle='rgba(7,15,32,.91)';g.fillRect(-34,0,68,h0);
+  g.fillStyle='#fff';g.font=FONT(600,21);g.fillText(clock,0,15.6);
+  for(const i of [0,1]) {
+    const s=i?1:-1;
+    g.save();g.scale(s,1);
+    if (wings) {
+      polygon(g,[[62,3],[166,3],[156,29],[62,29]],'rgba(7,15,30,.87)');
+      polygon(g,[[65,27],[157,27],[156,29],[65,29]],PLATE[i]);
+    }
+    const paint=g.createLinearGradient(0,0,0,h0);
+    paint.addColorStop(0,i?'#ff9636':'#3da5ff');paint.addColorStop(1,i?'#e9510e':'#075ada');
+    polygon(g,[[33,0],[73,0],[66,h0],[33,h0]],paint);
+    polygon(g,[[33,0],[73,0],[72.5,2],[33,2]],'rgba(255,255,255,.42)');
+    g.restore();g.font=FONT(700,23);g.fillStyle='#fff';g.fillText(score[i],s*51,16,28);
+    if (wings) {g.font=FONT(700,11.5);g.fillText((i?d.orange:d.blue).toUpperCase(),s*114,15,82);}
+  }
+  g.restore();
+  const just=d.goals[count-1];
+  if (!just || at-just.f>=1) return;
+  g.save();g.textAlign='center';g.textBaseline='middle';
+  g.font='italic '+FONT(800,Math.min(34*k,w*.066));g.shadowColor='rgba(4,9,17,.95)';g.shadowBlur=6*k;g.shadowOffsetY=2*k;
+  g.fillStyle='#fff3bb';g.fillText((just.team?d.orange:d.blue).toUpperCase()+' SCORED!',w/2,h*.30,w*.84);
+  g.restore();
+}
+// the classic picture: a drawing of the pitch seen from any angle, with no perspective so sizes read true
+function drawClassic(g, w, h, st, view) {
+  const ball = st.ball;
+  const yaw = view.yaw * Math.PI / 180, tilt = view.tilt * Math.PI / 180, cy_ = Math.cos(yaw), sy_ = Math.sin(yaw), st_ = Math.sin(tilt), ct = Math.cos(tilt);
+  // the pitch's size on screen at this angle, so that it fills the space
+  const ex = Math.abs(F.hx * cy_) + Math.abs((F.hy + F.goalD) * sy_), ey = (Math.abs(F.hx * sy_) + Math.abs((F.hy + F.goalD) * cy_)) * st_ + 1100 * ct;
+  const sc = Math.min((w - 16) / (2 * ex), (h - 70) / (2 * ey)) * view.zoom, ox = w / 2, oy = h / 2 + 24 + (view.follow ? 0 : 500 * ct * sc);
+  const fx = view.follow ? ball[0] : 0, fy = view.follow ? ball[1] : 0, fz = view.follow ? ball[2] * .6 : 0;
+  const P = (x, y, z) => { x -= fx; y -= fy; z -= fz; const xr = x * cy_ - y * sy_, yr = x * sy_ + y * cy_; return [ox - sc * xr, oy - sc * (yr * st_ + z * ct), yr * ct - z * st_]; };
+  const poly = (pts, fill, stroke, lw = 1) => { g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); if (fill) { g.fillStyle = fill; g.fill(); } if (stroke) { g.strokeStyle = stroke; g.lineWidth = lw; g.stroke(); } };
+  const seg = (a, b, stroke, lw = 1) => { g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.strokeStyle = stroke; g.lineWidth = lw; g.stroke(); };
+  // floor, goals, lines, pads
+  const cx = F.hx - F.corner, cyy = F.hy - F.corner;
+  const floor = [[cx, F.hy], [F.hx, cyy], [F.hx, -cyy], [cx, -F.hy], [-cx, -F.hy], [-F.hx, -cyy], [-F.hx, cyy], [-cx, F.hy]].map(p => P(p[0], p[1], 0));
+  [[1, 'rgba(224,106,53,.20)'], [-1, 'rgba(57,135,229,.20)']].forEach(([s, c]) =>
+    poly([[-F.goalW, s * F.hy], [F.goalW, s * F.hy], [F.goalW, s * (F.hy + F.goalD)], [-F.goalW, s * (F.hy + F.goalD)]].map(p => P(p[0], p[1], 0)), c, '#3a4150'));
+  poly(floor, '#161a20', '#465062', 1.5);
+  seg(P(-F.hx, 0, 0), P(F.hx, 0, 0), '#343b47');
+  poly(Array.from({ length: 40 }, (_, i) => P(900 * Math.cos(i / 40 * 2 * Math.PI), 900 * Math.sin(i / 40 * 2 * Math.PI), 0)), null, '#343b47');
+  PADS.forEach(([x, y, big]) => { const p = P(x, y, 0); g.beginPath(); g.ellipse(p[0], p[1], (big ? 190 : 100) * sc, (big ? 190 : 100) * sc * st_, 0, 0, 2 * Math.PI); g.fillStyle = big ? 'rgba(242,193,78,.34)' : 'rgba(242,193,78,.16)'; g.fill(); });
+  const goalFrame = (s, c) => {
+    const y = s * F.hy, a = P(-F.goalW, y, 0), b = P(-F.goalW, y, F.goalH), e = P(F.goalW, y, F.goalH), f = P(F.goalW, y, 0);
+    seg(a, b, c, 2.5); seg(b, e, c, 2.5); seg(e, f, c, 2.5);
+  };
+  const things = st.cars.filter(c => !c.gone).map(c => ({ ...c, kind: 'car', depth: P(c.p[0], c.p[1], c.p[2])[2] }));
+  things.push({ kind: 'ball', p: ball, depth: P(ball[0], ball[1], ball[2])[2] });
+  // shadows first, then the far goal, everything by distance, then the near goal
+  things.forEach(t => {
+    const p = P(t.p[0], t.p[1], 0), r = (t.kind === 'ball' ? 110 : 95) * sc * Math.max(.5, 1 - t.p[2] / 4000);
+    g.beginPath(); g.ellipse(p[0], p[1], r, r * Math.max(.25, st_), 0, 0, 2 * Math.PI); g.fillStyle = 'rgba(0,0,0,.42)'; g.fill();
+  });
+  const far = cy_ >= 0 ? 1 : -1;
+  goalFrame(far, far > 0 ? 'rgba(224,106,53,.9)' : 'rgba(57,135,229,.9)');
+  const fwd = [sy_ * ct, cy_ * ct, -st_];
+  things.sort((x, y) => y.depth - x.depth).forEach(t => {
+    if (t.kind === 'ball') {
+      const p = P(t.p[0], t.p[1], t.p[2]), r = Math.max(4, 125 * sc);
+      if (t.p[2] > 160) seg(P(t.p[0], t.p[1], 0), p, 'rgba(240,239,236,.25)');
+      g.beginPath(); g.arc(p[0], p[1], r, 0, 2 * Math.PI); g.fillStyle = '#f0efec'; g.fill(); g.strokeStyle = '#8b8f97'; g.lineWidth = 1; g.stroke();
+      return;
+    }
+    const S_ = 1.7, hl = 59 * S_, hw = 42 * S_, hh = 18 * S_, { p, f, u, r } = t;
+    const corner = (a, b, c) => P(p[0] + f[0] * a * hl + r[0] * b * hw + u[0] * c * hh, p[1] + f[1] * a * hl + r[1] * b * hw + u[1] * c * hh, p[2] + f[2] * a * hl + r[2] * b * hw + u[2] * c * hh);
+    if (t.boosting) { const b0 = corner(-1, 0, 0), b1 = corner(-3.2, 0, 0); g.lineCap = 'round'; seg(b0, b1, 'rgba(242,193,78,.85)', Math.max(2, 34 * sc)); g.lineCap = 'butt'; }
+    const faces = [[f, [[1, -1, -1], [1, 1, -1], [1, 1, 1], [1, -1, 1]], 1], [f.map(v => -v), [[-1, -1, -1], [-1, 1, -1], [-1, 1, 1], [-1, -1, 1]], 1],
+      [r, [[-1, 1, -1], [1, 1, -1], [1, 1, 1], [-1, 1, 1]], 1], [r.map(v => -v), [[-1, -1, -1], [1, -1, -1], [1, -1, 1], [-1, -1, 1]], 1],
+      [u, [[-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]], 2], [u.map(v => -v), [[-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1]], 0]];
+    const rgb = TEAM[t.team];
+    faces.forEach(([n, pts, kind]) => {
+      if (n[0] * fwd[0] + n[1] * fwd[1] + n[2] * fwd[2] >= 0) return;
+      const lit = .5 + .5 * Math.max(0, n[2]) + (kind === 0 ? -.2 : 0);
+      poly(pts.map(q => corner(...q)), `rgb(${rgb.map(v => Math.round(v * Math.min(1.15, lit))).join()})`, 'rgba(0,0,0,.45)', .75);
+      if (kind === 2) poly([[.25, -.8, 1], [.95, -.8, 1], [.95, .8, 1], [.25, .8, 1]].map(q => corner(...q)), 'rgba(255,255,255,.82)');      // the windscreen end
+      if (kind === 0) poly([[.25, -.8, -1], [.95, -.8, -1], [.95, .8, -1], [.25, .8, -1]].map(q => corner(...q)), 'rgba(0,0,0,.5)');
+    });
+  });
+  goalFrame(-far, far > 0 ? 'rgba(57,135,229,.9)' : 'rgba(224,106,53,.9)');
+  // each car's boost: a small meter and the number over the car, drawn last so that nothing hides them
+  const bw = Math.max(22, Math.min(48, 330 * sc)), bh = Math.max(4, bw * .16);
+  g.font = `600 ${Math.round(Math.max(10, bw * .38))}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.lineJoin = 'round';
+  things.forEach(t => {
+    if (t.kind !== 'car') return;
+    const q = P(t.p[0], t.p[1], t.p[2]), amount = Math.max(0, Math.min(100, t.boost)), x = q[0] - bw / 2, y = q[1] - 150 * sc - bh - 7;
+    g.fillStyle = 'rgba(0,0,0,.66)'; g.fillRect(x - 1, y - 1, bw + 2, bh + 2);
+    g.fillStyle = '#f2c14e'; g.fillRect(x, y, bw * amount / 100, bh);
+    g.strokeStyle = `rgb(${TEAM[t.team].join()})`; g.lineWidth = 1; g.strokeRect(x - 1, y - 1, bw + 2, bh + 2);
+    g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,.75)'; g.strokeText(Math.round(amount), q[0], y - 4);
+    g.fillStyle = '#f0efec'; g.fillText(Math.round(amount), q[0], y - 4);
+  });
+}
+
+// ----- the viewer's buttons and sheets -----
+const minutes = secs => Math.floor(secs/60)+':'+String(Math.floor(secs%60)).padStart(2,'0');
+function controls(show) {
+  clearTimeout(V.hide);
+  $('viewer').classList.toggle('clean',!show);
+  redraw();
+  if (show && V.playing && !document.querySelector('#vstage .sheet.open'))
+    V.hide=setTimeout(()=>{ if (V.playing && !V.pointers.size && !$('vseek').matches(':active')) controls(false); },3200);
+}
+function rememberView() {
+  localStorage.setItem('rl-view',JSON.stringify([V.view,V.pov]));
+  viewChanged(); sheet(null);
+}
+function sheet(id) {
+  if (REC.busy) return;
+  $('recVid').pause();
+  document.querySelectorAll('#vstage .sheet').forEach(s => s.classList.toggle('open', s.id === id && !s.classList.contains('open')));
+  controls(true);
+}
+document.querySelectorAll('#vstage [data-close]').forEach(b => b.onclick = () => sheet(null));
+$('vclose').onclick = () => closeGame(false);
+$('viewer').addEventListener('pointerdown',e=>{
+  if (V.playing && !REC.busy) Sound.unlock();
+  if (e.target!==$('vcanvas')) controls(true);
+});
+$('viewer').addEventListener('input',()=>controls(true));
+$('viewer').addEventListener('focusin',()=>controls(true));
+window.addEventListener('resize',redraw);
+function speaker() {
+  $('vsnd').classList.toggle('muted',!Sound.on()); $('vsnd').setAttribute('aria-pressed',String(Sound.on()));
+}
+$('vsnd').onclick = () => { Sound.set(!Sound.on()); speaker(); };
+speaker(); if (!Sound.can()) $('vsnd').style.display='none';
+$('vplay').onclick = () => {
+  if (REC.busy) return;
+  if (!V.playing && V.t>=V.d.frames-1) seek(0);
+  V.playing=!V.playing; V.last=0; V.inspect=null;
+  if (V.playing) { Sound.seek(); Sound.unlock(); } else Sound.quiet();
+  controls(true);
+};
+$('vspeed').onclick = () => { V.speed = (V.speed + 1) % SPEEDS.length; $('vspeed').textContent = SPEEDS[V.speed] + '×'; };
+$('vview').onclick = () => { viewChanged(); sheet('shView'); };
+$('vcamb').onclick = () => { camDials(); sheet('shCam'); };
+$('vvid').onclick = () => { if (REC.busy) return; if (!$('shVideo').classList.contains('open')) recOpen(); sheet('shVideo'); };
+$('vseek').oninput = e => { if (!REC.busy) seek(+e.target.value); };
+$('vprev').onclick = () => { const g = V.d.goals.filter(x => x.f < V.t - V.d.fps * 4).pop(); seek(g ? g.f - V.d.fps * 4 : 0); };
+$('vnext').onclick = () => { const g = V.d.goals.find(x => x.f > V.t + V.d.fps * 4.5); if (g) seek(g.f - V.d.fps * 4); else toast('No later goal'); };
+$('lookSeg').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  V.look = b.dataset.look; if (V.look === 'classic') V.pov = -1; else if (!scene3d()) V.look = 'classic';
+  localStorage.setItem('rl-look', V.look);
+  if (V.look==='classic' && V.view===5) setView(0); else viewChanged();
+  redraw();
+};
+$('viewPicks').onclick = e => { const b = e.target.closest('button'); if (b) { setView(+b.dataset.view); rememberView(); } };
+// a run of dashes: go to a second and a half before it, in that player's view
+$('dashPicks').onclick = e => {
+  const b = e.target.closest('button'); if (!b || REC.busy) return;
+  const c = V.d.chains[+b.dataset.dash];
+  seek(c.f - V.d.fps * 1.5); V.playing = true; Sound.unlock();
+  if (V.look === 'real' && scene3d()) V.pov = c.s;
+  viewChanged(); sheet(null);
+};
+$('sndPicks').onclick = e => { const b = e.target.closest('button'); if (!b) return; const [kind, gain] = b.dataset.snd.split(','); if (!Sound.on()) return toast('Turn on the speaker to hear a preview.'); V.playing=false; redraw(); Sound.test(kind, +gain); };
+$('povPicks').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (!scene3d()) return;                                                    // a player's view exists only in the realistic picture
+  V.look = 'real'; V.pov = +b.dataset.pov; localStorage.setItem('rl-look', V.look); rememberView();
+};
+// the ball cam's settings
+function camDials() {
+  $('camDials').innerHTML = CAM_DIALS.map(([k, name, lo, hi, step]) => `<div class="camd"><span>${name}</span>
+    <input type="range" data-cam="${k}" min="${lo}" max="${hi}" step="${step}" value="${CAMSET[k]}" aria-label="${name}"><b class="num" id="camv-${k}">${CAMSET[k]}</b></div>`).join('');
+}
+$('camDials').oninput = e => {
+  const k = e.target.dataset.cam; if (!k) return;
+  CAMSET[k] = +e.target.value; $('camv-' + k).textContent = CAMSET[k]; localStorage.setItem('rl-cam', JSON.stringify(CAMSET));
+};
+$('camStd').onclick = () => { Object.assign(CAMSET, CAM_STD); localStorage.setItem('rl-cam', JSON.stringify(CAMSET)); camDials(); redraw(); };
+// Drag an arena camera at any time or inspect a car while paused.
+const cv = $('vcanvas');
+cv.addEventListener('pointerdown', e => { V.tap=V.pointers.size?null:[e.clientX,e.clientY];
+  cv.setPointerCapture(e.pointerId); V.pointers.set(e.pointerId, [e.clientX, e.clientY]); V.pinch = 0; });
+cv.addEventListener('pointermove', e => {
+  const was = V.pointers.get(e.pointerId); if (!was) return;
+  V.pointers.set(e.pointerId, [e.clientX, e.clientY]);
+  if (V.tap && Math.hypot(e.clientX-V.tap[0],e.clientY-V.tap[1])>6) V.tap=null;
+  if (REC.busy || V.tap || (V.pov>=0 && V.playing)) return;
+  redraw();
+  const pts=[...V.pointers.values()], dx=e.clientX-was[0], dy=e.clientY-was[1];
+  const orbit=V.pov>=0 ? (V.inspect ||= {yaw:Math.PI,tilt:.27,dist:206}) : null;
+  if (pts.length===1) {
+    if (orbit) {
+      orbit.yaw+=dx*.012;
+      orbit.tilt=Math.max(-1.42,Math.min(1.44,orbit.tilt+dy*.008));
+    } else {
+      V.yaw=(V.yaw+dx*.4)%360;
+      V.tilt=Math.max(12,Math.min(90,V.tilt+dy*.3));
+    }
+  } else if (pts.length===2) {
+    const gap=Math.hypot(pts[0][0]-pts[1][0],pts[0][1]-pts[1][1]);
+    if (V.pinch && gap) {
+      if (orbit) orbit.dist=Math.max(115,Math.min(720,orbit.dist*V.pinch/gap));
+      else V.zoom=Math.max(.6,Math.min(5,V.zoom*gap/V.pinch));
+    }
+    V.pinch=gap;
+  }
+});
+['pointerup', 'pointercancel'].forEach(n => cv.addEventListener(n, e => { V.pointers.delete(e.pointerId); V.pinch = 0;
+  if (V.tap && n==='pointerup') {
+    if (document.querySelector('#vstage .sheet.open')) sheet(null);
+    else if (V.inspect) { V.inspect=null; redraw(); }
+    else controls($('viewer').classList.contains('clean'));
+  }
+  V.tap=null; }));
+
+// ----- saving a game as a video -----
+// Keep the exporter out of normal viewer startup. Retry a failed download
+// when the user next opens the sheet.
+let videoReady, videoRequest = 0;
+function loadVideo() {
+  if (!videoReady) videoReady = new Promise((ok, no) => {
+    const script = document.createElement('script');
+    script.src = 'video.js';
+    script.onload = () => ok(Video);
+    script.onerror = () => { videoReady = null; script.remove(); no(Error('Could not load video export. Reopen Video to retry.')); };
+    document.head.appendChild(script);
+  });
+  return videoReady;
+}
+$('recAudioRow').hidden=!(Sound.can() && (window.VideoEncoder || (window.MediaRecorder && cv.captureStream)));
+$('recAudio').onchange=recShow;
+function recPlan() {
+  const d = V.d, stage = $('vstage'), long = REC.size === 'hd' ? 1280 : 854, even = v => Math.max(2, Math.round(v / 2) * 2);
+  const shape = Math.max(.45, Math.min(2.4, REC.shape === 'wide' ? 16 / 9 : stage.clientWidth / stage.clientHeight));
+  const w = even(shape >= 1 ? long : long * shape), h = even(shape >= 1 ? long / shape : long);
+  const from = REC.part === 'all' ? 0 : Math.min(d.frames - 2, Math.floor(V.t)), goal = REC.part === 'all' ? null : d.goals.find(x => x.f > from);
+  // up to a goal: the kickoff follows a goal at once in the recording, so the picture stays on the goal for a moment
+  const run = goal ? goal.f - from + 1 : d.frames - from, hold = Math.round(d.fps * GOAL_HOLD);
+  const stops = d.goals.filter(g=>g.f>=from && g.f<from+run);
+  const bitrate = Math.round((REC.size === 'hd' ? 2.2e6 : 9e5) * w * h / (long * long * 9 / 16));
+  const audio=$('recAudio').checked && !$('recAudioRow').hidden;
+  const tail=audio && from+run===d.frames && !stops.some(g=>g.f===d.frames-1) ? d.fps : 0;
+  return { w,h,from,run,frames:run+hold*stops.length+tail,hold,stops,bitrate,fps:d.fps,audio };
+}
+function recOpen() {
+  REC.pic = V.pov >= 0 ? 'pov' : V.look; if (V.pov >= 0) REC.slot = V.pov;
+  recShow();
+}
+async function recShow() {
+  const d = V.d; if (!d) return;
+  const pick = (id, value) => [...$(id).children].forEach(b => b.classList.toggle('sel', b.dataset.v === value));
+  pick('recPic', REC.pic); pick('recPart', REC.part); pick('recSize', REC.size); pick('recShape', REC.shape);
+  $('recWho').hidden = REC.pic !== 'pov';
+  $('recWho').innerHTML = d.names.map((n, s) => `<button data-slot="${s}" class="${s < d.cars.length / 2 ? 'tb' : 'to'}${REC.slot === s ? ' sel' : ''}">${esc(n)}</button>`).join('');
+  $('recForm').hidden = REC.busy || !!REC.out; $('recProg').hidden = !REC.busy; $('recDone').hidden = REC.busy || !REC.out;
+  if (REC.busy || REC.out) return;
+  const p = recPlan(), secs = p.frames / p.fps, request = ++videoRequest;
+  $('recGo').disabled = true;
+  $('vidNote').textContent = 'Checking video support…';
+  let mode;
+  try {
+    const encoder = await loadVideo();
+    mode = await encoder.plan(p, REC.slow);
+  } catch (e) {
+    if (request === videoRequest) $('vidNote').textContent = e.message;
+    return;
+  }
+  if (request !== videoRequest || V.d !== d || REC.busy) return;
+  REC.mode = mode;
+  $('recGo').disabled = false;
+  const pcm = mode.audio === 'pcm', soundRate = pcm ? mode.rate * 32 : p.audio ? 96000 : 0;
+  const method = !mode.cfg ? 'Real-time recording' : pcm ? 'Fast MOV · uncompressed stereo' : p.audio ? 'Fast MP4 · stereo' : 'Fast MP4';
+  const what = REC.pic === 'pov' ? `${d.names[REC.slot]}'s ball cam`
+    : `${REC.pic === 'real' ? 'Realistic' : 'Classic'} · ${V.pov >= 0 ? VIEWS[V.view][0] : 'Current view'}`;
+  const mb = ((p.bitrate + soundRate) * secs / 8e6).toFixed(1);
+  $('vidNote').textContent = `${what} · ${p.w} × ${p.h} · ${minutes(Math.round(secs))} · about ${mb} MB. ${method}. Keep the app open during export.`;
+}
+['recPic', 'recPart', 'recSize', 'recShape'].forEach(id => $(id).onclick = e => {
+  const b = e.target.closest('button'); if (!b || REC.busy) return;
+  REC[{ recPic: 'pic', recPart: 'part', recSize: 'size', recShape: 'shape' }[id]] = b.dataset.v; recShow();
+});
+$('recWho').onclick = e => { const b = e.target.closest('button'); if (b && !REC.busy) { REC.slot = +b.dataset.slot; recShow(); } };
+$('recStop').onclick = () => { REC.stop = true; };
+$('recGo').onclick = async () => {
+  if (REC.busy || !V.d || $('recGo').disabled) return;
+  const d = V.d, p = recPlan(), out = REC.canvas || (REC.canvas = document.createElement('canvas'));
+  const view = REC.pic === 'pov' ? { look: 'real', pov: REC.slot } : { look: REC.pic, pov: -1, view: V.view, yaw: V.yaw, tilt: V.tilt, zoom: V.zoom, follow: V.follow };
+  if (view.look === 'real' && !scene3d()) return;
+  out.width = p.w; out.height = p.h;
+  const g = out.getContext('2d'), k = Math.min(p.w, p.h) / 480, screen = $('vcanvas'), sg = screen.getContext('2d');
+  Object.assign(REC, { busy: true, stop: false }); V.playing = false; Sound.seek(); $('vgl').style.visibility = 'hidden';
+  $('recBar').value = 0; $('recText').textContent = 'Starting…'; recShow();
+  $('viewer').classList.add('saving');
+  let lock;
+  try {
+    if (REC.mode.cfg && (REC.mode.cfg.width !== p.w || REC.mode.cfg.height !== p.h))
+      REC.mode = await Video.plan(p, REC.slow);
+    try { lock = navigator.wakeLock?.request('screen').catch(() => null); } catch (_) {}
+    if (REC.stop || V.d!==d) return;
+    const began = performance.now();
+    const made = await Video.make({ audio: p.audio, width: p.w, height: p.h, fps: p.fps, frames: p.frames, bitrate: p.bitrate, stopped: () => REC.stop || V.d !== d,
+      draw(i, onAudio) {
+        let at=p.from+i, hold=0;
+        for (const goal of p.stops) {
+          if (at<=goal.f) break;
+          if (at<=goal.f+p.hold) { hold=(at-goal.f)/p.fps; at=goal.f; break; }
+          at-=p.hold;
+        }
+        const st=sample(d,Math.min(d.frames-1,at),hold);
+        g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#0b0c0e'; g.fillRect(0, 0, p.w, p.h);
+        const cam=picture(g,p.w,p.h,st,view,1,true,k);
+        if (onAudio) onAudio(audioState(view,st,cam,p.w/p.h,true,st.at >= d.frames - 1));
+        drawHud(g,p.w,p.h,d,st.at,k,view.pov);
+        return out;
+      },
+      progress(done, of) {
+        const took = (performance.now() - began) / 1000, left = took / done * (of - done);
+        $('recBar').value = done / of; $('recText').textContent = `Picture ${done.toLocaleString()} of ${of.toLocaleString()} · about ${left < 90 ? Math.ceil(left) + ' s' : Math.ceil(left / 60) + ' min'} left`;
+        // what is being made, shown small on the screen
+        const sw = screen.width, sh = screen.height, s = Math.min(sw / p.w, sh / p.h);
+        sg.setTransform(1, 0, 0, 1, 0, 0); sg.fillStyle = '#0b0c0e'; sg.fillRect(0, 0, sw, sh); sg.drawImage(out, (sw - p.w * s) / 2, (sh - p.h * s) / 2, p.w * s, p.h * s);
+      } }, REC.mode);
+    if (made && !REC.stop && V.d === d) {
+      if (REC.url) URL.revokeObjectURL(REC.url);
+      const who = view.pov >= 0 ? (view.pov < d.cars.length / 2 ? 'blue' : 'orange') + (view.pov % (d.cars.length / 2) + 1) : view.look === 'real' ? 'realistic' : 'classic';
+      const name = `${V.file.replace(/\.json$/, '')}_${who}.${made.ext}`;
+      REC.out = { file: new File([made.blob], name, { type: made.blob.type }), name }; REC.url = URL.createObjectURL(made.blob);
+      $('recVid').src = REC.url;
+      $('recInfo').textContent = `${name} · ${(made.blob.size / 1e6).toFixed(1)} MB · made in ${Math.round((performance.now() - began) / 1000)} s`;
+      $('recShare').hidden = !(navigator.canShare && navigator.canShare({ files: [REC.out.file] }));
+    }
+  } catch (e) { toast('The video could not be made: ' + (e.message || e), true); }
+  finally {
+    $('viewer').classList.remove('saving');
+    if (lock) lock.then(l => l?.release()).catch(() => {});
+    REC.busy=false; if (V.d===d) recShow(); redraw();
+  }
+};
+$('recSave').onclick = () => { const a = document.createElement('a'); a.href = REC.url; a.download = REC.out.name; document.body.appendChild(a); a.click(); a.remove(); };
+$('recShare').onclick = () => navigator.share({ files: [REC.out.file] }).catch(() => { });
+function clearVideo() {
+  $('recVid').removeAttribute('src');
+  if (REC.url) URL.revokeObjectURL(REC.url);
+  REC.url=''; REC.out=null;
+}
+$('recAgain').onclick = () => { clearVideo(); recShow(); };
+
+
+$('choose').onclick=()=>$('file').click();
+$('file').onchange=async e=>{
+  const file=e.target.files[0]; e.target.value='';
+  if(file) await openGame(file.name,await file.arrayBuffer());
+};
+async function fromURL(path) {
+  try {
+    const url=new URL(path,location.href);
+    if(url.origin!==location.origin || !['http:','https:'].includes(url.protocol))
+      throw Error('Choose a replay hosted on this origin.');
+    const response=await fetch(url,{redirect:'error'});
+    if(!response.ok) throw Error('Cannot open replay ('+response.status+').');
+    await openGame(url.pathname.split('/').pop(),await response.arrayBuffer());
+  } catch(e) { toast(e.message,true); }
+}
+$('demo').onclick=()=>fromURL('sample.json');
+const initial=new URLSearchParams(location.search).get('replay');
+if(initial) fromURL(initial);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    if (REC.busy && !REC.mode.cfg) REC.stop=true;
+    return;
+  }
+  if (!V.d) return;
+  if (!REC.busy) { V.last=0; if (V.playing) Sound.unlock(); redraw(); }
+});
+// what the phone says must stay clear on each edge (status bar, camera island, home bar); shown so a wrong layout can be traced to the numbers
+function screenNote() {
+  const cs = getComputedStyle($('edgeProbe')), e = ['Top', 'Right', 'Bottom', 'Left'].map(k => Math.round(parseFloat(cs['padding' + k]) || 0));
+  V.insets={t:e[0],r:e[1],b:e[2],l:e[3]};
+
+}
+window.addEventListener('resize',screenNote);
+screenNote();
+</script></body></html>
