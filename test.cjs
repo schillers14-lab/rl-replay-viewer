@@ -76,6 +76,50 @@ controls.recAudio.checked = true;
 controls.recAudioRow.hidden = true;
 assert.equal(page.recPlan().audio, false);
 
+// Export at the original frame rate, with the speed captured when export starts.
+const {V, REC, SPEEDS, GOAL_HOLD} = vm.runInContext('({V, REC, SPEEDS, GOAL_HOLD})', page);
+function planAt(speed) {
+  V.speed = SPEEDS.indexOf(speed);
+  assert.notEqual(V.speed, -1);
+  return page.recPlan();
+}
+for (const speed of [0.25, 0.5, 1, 2, 4]) {
+  const plan = planAt(speed);
+  assert.equal(plan.fps, data.fps);
+  assert.equal(plan.frames, Math.ceil(data.frames / speed));
+  V.speed = 0;
+  const st = page.recSample(data, plan, 1);
+  assert.equal(st.at, speed);
+  assert.deepEqual(st.ball, sample(data, speed).ball);
+  assert.equal(page.audioState({pov:-1}, st, {eye:[0,0,100],fovY:1}, 1, true, false, plan.speed).speed, speed);
+}
+controls.recAudioRow.hidden = false;
+for (const speed of [0.25, 4]) {
+  const plan = planAt(speed);
+  assert.equal(plan.frames, Math.ceil(data.frames / speed) + data.fps);
+  assert.equal(page.recSample(data, plan, plan.frames - 1).at, data.frames - 1);
+}
+
+// Goals can fall between output frames. Keep both pauses on the replay clock.
+const match = V.d = {...data, goals:[{f:9}, {f:31}]};
+const hold = Math.round(GOAL_HOLD * data.fps);
+controls.recAudio.checked = false;
+const fast = planAt(4);
+assert.equal(fast.frames, Math.ceil((data.frames + 2 * hold) / 4));
+assert.equal(page.recSample(match, fast, 3).at, 9);
+assert.equal(page.recSample(match, fast, 3).hold, 3 / data.fps);
+assert.equal(page.recSample(match, fast, 26).at, 104 - 2 * hold);
+
+REC.part = 'goal';
+V.t = 15.75;
+const slow = planAt(0.5);
+assert.equal(slow.frames, (31 - 15 + 1 + hold) * 2);
+assert.equal(page.recSample(match, slow, 1).at, 15.5);
+assert.equal(page.recSample(match, slow, 33).hold, 0.5 / data.fps);
+const last = page.recSample(match, slow, slow.frames - 1);
+assert.equal(last.at, 31);
+assert.equal(last.hold, hold / data.fps);
+
 // A mobile encoder can supply an entire ES_Descriptor instead of raw AAC config.
 const movie = vm.runInNewContext(read('video.js').replace('return { make, plan };','return movie;')+'\nVideo', {Blob});
 const descriptor = Buffer.from('038080802200000004808080144014001800000000000000000005808080021190068080800102','hex');

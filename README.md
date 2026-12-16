@@ -30,6 +30,10 @@ function showReplay(matchId) {
 
 5. Verify the sample first, then a dashboard match. Check team colors, clock, goal markers, switching cars, boost amounts, seeking across a kickoff, and a short video export. Use localhost or HTTPS for browser encoding support. Available video codecs vary by device. Exports include replay audio by default even when playback is muted. Uncheck **Include replay audio** for a silent clip. If audio is blocked, tap the speaker or Play. Keep the dashboard's recording files outside this repository.
 
+## Export speed
+
+Select **0.25×**, **0.5×**, **1×**, **2×** or **4×** on the playback bar before making a video. The export sheet shows the selected speed and estimated duration. Whole games and clips to the next goal use that speed for play and goal celebrations. Sound effects follow the action at their normal pitch. When the game ends without a goal, exports with audio keep one second for the final horn.
+
 ## Replay format
 
 Use [sample.json](sample.json) as a working fixture. Its paths are synthetic and intended for UI testing. All frame and slot indices are zero-based. Send a single JSON object with these fields.

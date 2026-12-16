@@ -663,12 +663,12 @@ function paint(ended = false) {
   drawHud(g, w, h, d, st.at, 1, V.pov, true);
 }
 // The same camera-relative mix is used for playback and clips.
-function audioState(view,st,cam,aspect,playing,ended=false) {
+function audioState(view,st,cam,aspect,playing,ended=false,speed=SPEEDS[V.speed]) {
   const {pov}=view, d=V.d;
   if (!cam) cam=orbitCam(view,st,aspect);
   const target=pov>=0 ? st.cars[pov].p : view.follow ? st.ball : [0,0,200];
   const gap=Math.hypot(...cam.eye.map((v,k)=>v-target[k]));
-  return {key:V.file,t:st.at,fps:d.fps,speed:view===V?SPEEDS[V.speed]:1,playing,ended,hold:!!st.hold,
+  return {key:V.file,t:st.at,fps:d.fps,speed,playing,ended,hold:!!st.hold,
     cars:st.cars,ball:st.ball,events:d.sounds,ear:{pov,p:cam.eye,R:cam.R,ref:pov>=0?Math.max(520,gap*1.8):gap,
     sinX:Math.sin(Math.atan(Math.tan(cam.fovY/2)*aspect))}};
 }
@@ -926,7 +926,11 @@ $('vplay').onclick = () => {
   if (V.playing) { Sound.seek(); Sound.unlock(); } else Sound.quiet();
   controls(true);
 };
-$('vspeed').onclick = () => { V.speed = (V.speed + 1) % SPEEDS.length; $('vspeed').textContent = SPEEDS[V.speed] + '×'; };
+$('vspeed').onclick = () => {
+  V.speed = (V.speed + 1) % SPEEDS.length;
+  $('vspeed').textContent = SPEEDS[V.speed] + '×';
+  if ($('shVideo').classList.contains('open')) recShow();
+};
 $('vview').onclick = () => { viewChanged(); sheet('shView'); };
 $('vcamb').onclick = () => { camDials(); sheet('shCam'); };
 $('vvid').onclick = () => { if (REC.busy) return; if (!$('shVideo').classList.contains('open')) recOpen(); sheet('shVideo'); };
@@ -1028,8 +1032,21 @@ function recPlan() {
   const stops = d.goals.filter(g=>g.f>=from && g.f<from+run);
   const bitrate = Math.round((REC.size === 'hd' ? 2.2e6 : 9e5) * w * h / (long * long * 9 / 16));
   const audio=$('recAudio').checked && !$('recAudioRow').hidden;
-  const tail=audio && from+run===d.frames && !stops.some(g=>g.f===d.frames-1) ? d.fps : 0;
-  return { w,h,from,run,frames:run+hold*stops.length+tail,hold,stops,bitrate,fps:d.fps,audio };
+  // Scale replay time (including goal holds) at the original output FPS.
+  // The final horn plays for one second of real time at every speed.
+  const speed = SPEEDS[V.speed], span = run + hold * stops.length;
+  const tail = audio && from+run===d.frames && !stops.some(g=>g.f===d.frames-1) ? d.fps : 0;
+  return { w,h,from,span,speed,frames:Math.ceil(span/speed)+tail,hold,stops,bitrate,fps:d.fps,audio };
+}
+function recSample(d, p, i) {
+  // Clamp before removing holds so fractional frames never leak past a clip's goal.
+  let at = p.from + Math.min(i * p.speed, p.span - 1);
+  for (const goal of p.stops) {
+    if (at <= goal.f) break;
+    if (at <= goal.f + p.hold) return sample(d, goal.f, (at - goal.f) / p.fps);
+    at -= p.hold;
+  }
+  return sample(d, at);
 }
 function recOpen() {
   REC.pic = V.pov >= 0 ? 'pov' : V.look; if (V.pov >= 0) REC.slot = V.pov;
@@ -1062,7 +1079,7 @@ async function recShow() {
   const what = REC.pic === 'pov' ? `${d.names[REC.slot]}'s ball cam`
     : `${REC.pic === 'real' ? 'Realistic' : 'Classic'} · ${V.pov >= 0 ? VIEWS[V.view][0] : 'Current view'}`;
   const mb = ((p.bitrate + soundRate) * secs / 8e6).toFixed(1);
-  $('vidNote').textContent = `${what} · ${p.w} × ${p.h} · ${minutes(Math.round(secs))} · about ${mb} MB. ${method}. Keep the app open during export.`;
+  $('vidNote').textContent = `${what} · ${p.w} × ${p.h} · ${p.speed}× speed · ${minutes(Math.round(secs))} · about ${mb} MB. ${method}. Keep the app open during export.`;
 }
 ['recPic', 'recPart', 'recSize', 'recShape'].forEach(id => $(id).onclick = e => {
   const b = e.target.closest('button'); if (!b || REC.busy) return;
@@ -1089,16 +1106,10 @@ $('recGo').onclick = async () => {
     const began = performance.now();
     const made = await Video.make({ audio: p.audio, width: p.w, height: p.h, fps: p.fps, frames: p.frames, bitrate: p.bitrate, stopped: () => REC.stop || V.d !== d,
       draw(i, onAudio) {
-        let at=p.from+i, hold=0;
-        for (const goal of p.stops) {
-          if (at<=goal.f) break;
-          if (at<=goal.f+p.hold) { hold=(at-goal.f)/p.fps; at=goal.f; break; }
-          at-=p.hold;
-        }
-        const st=sample(d,Math.min(d.frames-1,at),hold);
+        const st = recSample(d, p, i);
         g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#0b0c0e'; g.fillRect(0, 0, p.w, p.h);
         const cam=picture(g,p.w,p.h,st,view,1,true,k);
-        if (onAudio) onAudio(audioState(view,st,cam,p.w/p.h,true,st.at >= d.frames - 1));
+        if (onAudio) onAudio(audioState(view,st,cam,p.w/p.h,true,st.at >= d.frames - 1,p.speed));
         drawHud(g,p.w,p.h,d,st.at,k,view.pov);
         return out;
       },

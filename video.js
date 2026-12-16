@@ -310,7 +310,7 @@ const Video = (() => {
       : ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
     const type = window.MediaRecorder && formats.find(t => MediaRecorder.isTypeSupported(t));
     if (!type) throw new Error('This browser cannot record in real time.');
-    // Draw at most once per source frame below. A second timer inside
+    // Draw at most once per output frame below. A second timer inside
     // captureStream(fps) can sample the same image twice and lose a frame.
     const parts = [];
     let rec, stream, failed;
@@ -327,12 +327,15 @@ const Video = (() => {
       // Let the recorder finalize both tracks in a single file.
       rec.start();
       const t0 = performance.now();
-      let last = -1;
+      let last = -1, ended = false;
+      // Sound.frame resets at the final horn. Let it ring over the remaining
+      // pictures without starting the cue again on each repeated frame.
+      const onAudio = s => { Sound.frame(s); ended = s.ended; };
       while (!o.stopped() && !failed) {
         const k = Math.floor((performance.now() - t0) / 1000 * o.fps);
         if (k >= o.frames) break;
         if (k !== last) {
-          o.draw(k, o.audio ? Sound.frame : null); track.requestFrame?.(); o.progress(k + 1, o.frames); last = k;
+          o.draw(k, o.audio && !ended ? onAudio : null); track.requestFrame?.(); o.progress(k + 1, o.frames); last = k;
         }
         await new Promise(ok => requestAnimationFrame(ok));
       }
